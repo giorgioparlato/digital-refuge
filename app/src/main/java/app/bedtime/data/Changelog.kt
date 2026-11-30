@@ -13,6 +13,13 @@ data class ChangelogEntry(val versionCode: Int, val versionName: String, val lin
 object Changelog {
     val entries: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            111,
+            "0.9.65",
+            listOf(
+                "The clock shows the right time as soon as you wake the phone, instead of up to a minute late.",
+            ),
+        ),
+        ChangelogEntry(
             110,
             "0.9.64",
             listOf(

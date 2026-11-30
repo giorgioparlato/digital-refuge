@@ -790,10 +790,34 @@ fun DaySelector(days: Set<Int>, onChange: (Set<Int>) -> Unit, enabled: Boolean =
 /**
  * The time now, read again each second while [everySecond] (a timer, a moment to undo), otherwise
  * on each new minute, which is all a clock needs. A whole screen redrawn every second costs battery.
+ *
+ * The wait between reads stops while the phone sleeps, so after the screen comes back on it could
+ * end up to a minute late, showing the old time. The system's minute tick, the screen turning on, a
+ * changed time or zone, and coming back to the screen read it again straight away.
  */
 @Composable
 fun rememberNow(everySecond: Boolean): java.time.LocalDateTime {
+    val context = androidx.compose.ui.platform.LocalContext.current
     var now by remember { mutableStateOf(java.time.LocalDateTime.now()) }
+    androidx.compose.runtime.DisposableEffect(context) {
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: android.content.Context, intent: android.content.Intent) {
+                now = java.time.LocalDateTime.now()
+            }
+        }
+        val filter = android.content.IntentFilter().apply {
+            addAction(android.content.Intent.ACTION_TIME_TICK)
+            addAction(android.content.Intent.ACTION_SCREEN_ON)
+            addAction(android.content.Intent.ACTION_TIME_CHANGED)
+            addAction(android.content.Intent.ACTION_TIMEZONE_CHANGED)
+        }
+        androidx.core.content.ContextCompat.registerReceiver(context, receiver, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { context.unregisterReceiver(receiver) }
+    }
+    androidx.lifecycle.compose.LifecycleStartEffect(Unit) {
+        now = java.time.LocalDateTime.now()
+        onStopOrDispose { }
+    }
     LaunchedEffect(everySecond) {
         while (true) {
             now = java.time.LocalDateTime.now()
