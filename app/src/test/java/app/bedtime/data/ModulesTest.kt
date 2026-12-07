@@ -49,4 +49,26 @@ class ModulesTest {
         assertEquals(listOf(Module.CLOCK, Module.HABITS), Modules.shown(both, Screen.HOME))
         assertEquals(listOf(Module.CLOCK), Modules.shown(both, Screen.LOCK))
     }
+
+    @Test
+    fun lockQuoteDefaultsToBottomAndSnapsWhenLastRendered() {
+        val style = HomeStyle(showQuote = true)
+        // By default on the lock screen, Quote is at the very end, even after turning on Habits or Now playing.
+        assertEquals(Module.QUOTE, Modules.of(style, Screen.LOCK).last().module)
+        val withHabits = Modules.switched(style, Screen.LOCK, Module.HABITS, true)
+        assertEquals(Module.QUOTE, Modules.shown(withHabits, Screen.LOCK).last())
+        val withMusic = Modules.switched(withHabits, Screen.LOCK, Module.NOW_PLAYING, true)
+        assertEquals(Module.QUOTE, Modules.shown(withMusic, Screen.LOCK).last())
+
+        // Trailing widgets that aren't rendered in-list (e.g. idle Now playing or Note beside clock) don't lift the quote.
+        val quoteBeforeIdleMusic = listOf(Module.CLOCK, Module.DATE, Module.QUOTE, Module.NOW_PLAYING)
+        assertTrue(Modules.quoteAtLockFoot(quoteBeforeIdleMusic, style, hasHours = false, hasHabits = false, hasNowPlaying = false, hasNoteInList = false, hasJournal = false))
+        assertFalse(Modules.quoteAtLockFoot(quoteBeforeIdleMusic, style, hasHours = false, hasHabits = false, hasNowPlaying = true, hasNoteInList = false, hasJournal = false))
+
+        // Dragging Quote above a visible widget moves it inline; dragging it to the end snaps it back to the foot.
+        val quoteAboveHabits = listOf(Module.CLOCK, Module.DATE, Module.QUOTE, Module.HABITS)
+        assertFalse(Modules.quoteAtLockFoot(quoteAboveHabits, style, hasHours = false, hasHabits = true, hasNowPlaying = false, hasNoteInList = false, hasJournal = false))
+        val quoteAtEnd = listOf(Module.CLOCK, Module.DATE, Module.HABITS, Module.QUOTE)
+        assertTrue(Modules.quoteAtLockFoot(quoteAtEnd, style, hasHours = false, hasHabits = true, hasNowPlaying = false, hasNoteInList = false, hasJournal = false))
+    }
 }

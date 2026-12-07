@@ -638,6 +638,7 @@ private fun LockScreen(
         style = style,
         onOpen = onOpen,
         onOpenFocus = { onOpenRoute(app.bedtime.Routes.HOME) },
+        allowedModules = Module.entries.filter { app.bedtime.data.Features.moduleAllowed(settings, it) }.toSet(),
         // A swipe from around the clock does what you set; every other swipe just unlocks.
         onSwipe = { swipe -> style.lockGestures[swipe]?.let(runAction) ?: onOpen() },
         onDoubleTap = style.lockGestures[Swipe.DOUBLE_TAP]?.let { action -> { runAction(action) } },
@@ -738,6 +739,7 @@ internal fun LockScreenContent(
     journal: (@Composable () -> Unit)? = null,
     noteBeside: (@Composable () -> Unit)? = null,
     onOpenFocus: (() -> Unit)? = null,
+    allowedModules: Set<Module> = Module.entries.toSet(),
 ) {
     var expanded by remember { mutableStateOf(initialExpanded) }
     var replying by remember { mutableStateOf(initialReplying) }
@@ -780,9 +782,17 @@ internal fun LockScreenContent(
                 .padding(horizontal = 28.dp)
                 .padding(bottom = 24.dp),
         ) {
-            // The quote keeps its place at the foot when it's the last widget, as it always has; anywhere else it's in line.
-            val modules = Modules.shown(style, Screen.LOCK)
-            val quoteAtFoot = modules.lastOrNull() == Module.QUOTE
+            // The quote snaps to the bottom whenever it's the last rendered widget in the list; dragged higher, it sits inline.
+            val modules = Modules.shown(style, Screen.LOCK).filter { it in allowedModules }
+            val quoteAtFoot = Modules.quoteAtLockFoot(
+                modules = modules,
+                style = style,
+                hasHours = hours != null,
+                hasHabits = habits != null,
+                hasNowPlaying = nowPlaying != null,
+                hasNoteInList = note != null && noteBeside == null,
+                hasJournal = journal != null,
+            )
             // While a reply is being written, the widgets step aside: the conversation and the box get the
             // room above the keyboard, with only the time left at the top.
             if (replying != null) {

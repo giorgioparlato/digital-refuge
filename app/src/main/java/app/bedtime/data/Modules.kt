@@ -64,9 +64,47 @@ object Modules {
     fun with(style: HomeStyle, screen: Screen, list: List<ModuleChoice>): HomeStyle =
         if (screen == Screen.HOME) style.copy(homeModules = list) else style.copy(lockModules = list)
 
-    /** [style] with [module] switched [on] on [screen], keeping its place. */
-    fun switched(style: HomeStyle, screen: Screen, module: Module, on: Boolean): HomeStyle =
-        with(style, screen, of(style, screen).map { if (it.module == module) it.copy(on = on) else it })
+    /** [style] with [module] switched [on] on [screen], keeping its place (and keeping a bottom lock quote at the bottom). */
+    fun switched(style: HomeStyle, screen: Screen, module: Module, on: Boolean): HomeStyle {
+        val current = of(style, screen)
+        val quoteWasLast = screen == Screen.LOCK && on && module != Module.QUOTE && current.lastOrNull { it.on }?.module == Module.QUOTE
+        val toggled = current.map { if (it.module == module) it.copy(on = on) else it }
+        val ordered = if (quoteWasLast) {
+            val quote = toggled.first { it.module == Module.QUOTE }
+            toggled.filterNot { it.module == Module.QUOTE } + quote
+        } else {
+            toggled
+        }
+        return with(style, screen, ordered)
+    }
+
+    /**
+     * Whether the lock screen's quote should snap to the bottom (above the refuge mark and "tap to open"):
+     * true when [Module.QUOTE] is shown and no other widget actually rendered in the vertical list sits after it.
+     */
+    fun quoteAtLockFoot(
+        modules: List<Module>,
+        style: HomeStyle,
+        hasHours: Boolean,
+        hasHabits: Boolean,
+        hasNowPlaying: Boolean,
+        hasNoteInList: Boolean,
+        hasJournal: Boolean,
+    ): Boolean {
+        if (Module.QUOTE !in modules) return false
+        val habitsInList = hasHabits && (!style.habitsDots || style.habitsPlace == HabitsPlace.ROW)
+        val inList = modules.filter { m ->
+            when (m) {
+                Module.HOURS -> hasHours
+                Module.HABITS -> habitsInList
+                Module.NOW_PLAYING -> hasNowPlaying
+                Module.NOTE -> hasNoteInList
+                Module.JOURNAL -> hasJournal
+                else -> true
+            }
+        }
+        return inList.lastOrNull() == Module.QUOTE
+    }
 
     /** Each module once, in the order given, and any not in it (new ones) at the end, off; never the greeting, which is gone. */
     fun arrange(list: List<ModuleChoice>): List<ModuleChoice> {
@@ -74,19 +112,23 @@ object Modules {
         return known + Module.entries.filter { m -> m != Module.GREETING && known.none { it.module == m } }.map { ModuleChoice(it, on = false) }
     }
 
-    private fun fromSwitches(style: HomeStyle, screen: Screen): List<ModuleChoice> = Module.entries.map { m ->
-        ModuleChoice(
-            m,
-            when (m) {
-                Module.GREETING -> style.showGreeting
-                Module.CLOCK -> true
-                Module.DATE -> style.showDate
-                Module.WEATHER -> style.showWeather
-                Module.EVENT -> style.showCalendar
-                Module.HOURS -> if (screen == Screen.HOME) style.hoursOnHome else style.hoursOnLock
-                Module.QUOTE -> style.showQuote
-                Module.HABITS, Module.NOW_PLAYING, Module.NOTE, Module.JOURNAL -> false
-            },
-        )
+    private fun fromSwitches(style: HomeStyle, screen: Screen): List<ModuleChoice> {
+        // On the lock screen the quote sits at the bottom by default, after every other widget.
+        val order = if (screen == Screen.LOCK) Module.entries.filter { it != Module.QUOTE } + Module.QUOTE else Module.entries
+        return order.map { m ->
+            ModuleChoice(
+                m,
+                when (m) {
+                    Module.GREETING -> style.showGreeting
+                    Module.CLOCK -> true
+                    Module.DATE -> style.showDate
+                    Module.WEATHER -> style.showWeather
+                    Module.EVENT -> style.showCalendar
+                    Module.HOURS -> if (screen == Screen.HOME) style.hoursOnHome else style.hoursOnLock
+                    Module.QUOTE -> style.showQuote
+                    Module.HABITS, Module.NOW_PLAYING, Module.NOTE, Module.JOURNAL -> false
+                },
+            )
+        }
     }
 }

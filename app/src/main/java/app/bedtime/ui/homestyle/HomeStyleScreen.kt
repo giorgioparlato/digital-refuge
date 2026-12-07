@@ -444,6 +444,7 @@ internal fun HomeStyleContent(
                         style = style,
                         quote = quote,
                         weather = weatherPreviewFor?.invoke(style.weatherStyleFor(if (page == StylePage.SHOWN) widgetScreen else Screen.HOME)) ?: weatherPreview,
+                        allowedModules = allowedModules,
                         preview = true,
                     )
                 } else {
@@ -926,11 +927,23 @@ private fun WidgetList(
     val disabledModules = list.filter { it.module !in allowedModules }
     var open by rememberSaveable(screen) { mutableStateOf<Module?>(null) }
     fun switch(module: Module, on: Boolean) {
-        val updated = Modules.with(style, screen, list.map { if (it.module == module) it.copy(on = on) else it })
+        val updated = Modules.switched(style, screen, module, on)
         if (on && module == Module.EVENT) onShowCalendar(updated) else onChange(updated)
     }
     // Those shown, in their order: a tap opens a widget's options right here, the − hides it.
-    DragList(shown, key = { it.module.name }, onMoved = { moved -> onChange(Modules.with(style, screen, moved + hidden + disabledModules)) }) { choice ->
+    DragList(
+        shown,
+        key = { it.module.name },
+        onMoved = { moved ->
+            // On the lock screen, dragging Quote to the bottom puts it behind hidden/disabled widgets too so it always snaps to the foot.
+            val ordered = if (screen == Screen.LOCK && moved.lastOrNull()?.module == Module.QUOTE) {
+                moved.dropLast(1) + hidden + disabledModules + moved.last()
+            } else {
+                moved + hidden + disabledModules
+            }
+            onChange(Modules.with(style, screen, ordered))
+        },
+    ) { choice ->
         val module = choice.module
         val opened = open == module && module in withOptions
         Column(Modifier.weight(1f)) {

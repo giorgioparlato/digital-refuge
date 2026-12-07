@@ -13,6 +13,14 @@ data class ChangelogEntry(val versionCode: Int, val versionName: String, val lin
 object Changelog {
     val entries: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            113,
+            "0.9.67",
+            listOf(
+                "Limits on the focus page are back to their original tide-fill look with no icon.",
+                "The lock screen quote sits at the bottom by default and reliably snaps to the bottom whenever it's the last widget in your list.",
+            ),
+        ),
+        ChangelogEntry(
             112,
             "0.9.66",
             listOf(
@@ -22,7 +30,7 @@ object Changelog {
                 "Insights: one quiet suggestion at a time from your own relative patterns (worth-it answers, heaviest hours with the apps used most then, extended limits, escaped schedules, and mood loops), with 30-day dismissal, a quiet rest of the day, and a switch to turn them off.",
                 "Insights charts gain a dashed daily-budget line, sage/rose change pills, a Y-axis on day hours, and total hours with top apps when tapping a month.",
                 "Settings are grouped into fewer pages with a shared home/lock switcher on gestures, and settings › get started › choose features lets you hide launcher, lock screen, notes, microjournal, habits, or voice notes without losing any data.",
-                "Focus tab sections share one heading and card style with inline + block, + limit, and + schedule actions, and limit cards show progress along a slim bottom rail.",
+                "Focus tab sections share one heading style with inline + block, + limit, and + schedule actions.",
                 "Minimal home screen: compact clickable schedule pill beside the date (opens focus on tap), right-aligned habit dots, a single-line music row, and a subtle mark above the app list. Notes put indent/outdent first, and search recognises keywords as soon as you type them.",
                 "Deeper warm charcoal surfaces across the app while keeping warm cream text, plus Charcoal as a home and lock screen background option alongside default Graphite.",
             ),
