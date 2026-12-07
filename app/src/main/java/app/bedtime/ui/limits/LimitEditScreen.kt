@@ -112,15 +112,16 @@ internal fun limitProblem(draft: AppLimit, newPassword: String): String? {
 }
 
 @Composable
-fun LimitEditScreen(limitId: String?, onBack: () -> Unit) {
+fun LimitEditScreen(limitId: String?, onBack: () -> Unit, initialDraft: AppLimit? = null) {
     val context = LocalContext.current
     val repo = remember { Repository.get(context) }
     val scope = rememberCoroutineScope()
     val today = remember { LocalDate.now().toEpochDay() }
-    var original by rememberSaveable(stateSaver = LimitSaver) { mutableStateOf(AppLimit()) }
+    val starting = remember(initialDraft) { initialDraft ?: AppLimit() }
+    var original by rememberSaveable(stateSaver = LimitSaver) { mutableStateOf(starting) }
     /** What holds today, which may be stricter than [original] if a looser version is waiting. */
-    var held by rememberSaveable(stateSaver = LimitSaver) { mutableStateOf(AppLimit()) }
-    var draft by rememberSaveable(stateSaver = LimitSaver) { mutableStateOf(AppLimit()) }
+    var held by rememberSaveable(stateSaver = LimitSaver) { mutableStateOf(starting) }
+    var draft by rememberSaveable(stateSaver = LimitSaver) { mutableStateOf(starting) }
     var loaded by rememberSaveable { mutableStateOf(limitId == null) }
     var newPassword by rememberSaveable { mutableStateOf("") }
     var picking by rememberSaveable { mutableStateOf(false) }

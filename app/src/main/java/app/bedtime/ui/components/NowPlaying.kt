@@ -263,12 +263,18 @@ fun NowPlayingWidget(now: NowPlaying, text: Color, faint: Color, modifier: Modif
     ) {
         Column(
             Modifier.weight(1f).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
-                .then(if (onOpen != null && now.app.isNotEmpty()) Modifier.clickable(onClickLabel = "open the player") { onOpen(now.app) } else Modifier),
+                .then(if (onOpen != null && now.app.isNotEmpty()) Modifier.clickable(onClickLabel = "open the player") { onOpen(now.app) } else Modifier)
+                .padding(end = 6.dp),
         ) {
-            VerbatimText(AnnotatedString(now.title), color = text, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (now.artist.isNotBlank()) {
-                VerbatimText(AnnotatedString(now.artist), color = faint, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val line = androidx.compose.ui.text.buildAnnotatedString {
+                append(now.title)
+                if (now.artist.isNotBlank()) {
+                    pushStyle(androidx.compose.ui.text.SpanStyle(color = faint))
+                    append(" · ${now.artist}")
+                    pop()
+                }
             }
+            VerbatimText(line, color = text, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             now.output?.let { out ->
                 Row(
                     Modifier.padding(top = 2.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).clickable(onClickLabel = "play it somewhere else", onClick = now.pickOutput),
@@ -290,15 +296,15 @@ fun NowPlayingWidget(now: NowPlaying, text: Color, faint: Color, modifier: Modif
         MediaButton(BedtimeIcons.Previous, "previous", faint, now.previous)
         MediaButton(if (now.playing) BedtimeIcons.Pause else Icons.Default.PlayArrow, if (now.playing) "pause" else "play", text, now.toggle)
         MediaButton(BedtimeIcons.Next, "next", faint, now.next)
-        Box(Modifier.size(32.dp).clip(CircleShape).clickable(onClickLabel = "close the player", onClick = dismiss), contentAlignment = Alignment.Center) {
-            Icon(LineIcons.Close, contentDescription = "close the player", tint = faint.copy(alpha = 0.7f), modifier = Modifier.size(16.dp))
+        Box(Modifier.size(28.dp).clip(CircleShape).clickable(onClickLabel = "close the player", onClick = dismiss), contentAlignment = Alignment.Center) {
+            Icon(LineIcons.Close, contentDescription = "close the player", tint = faint.copy(alpha = 0.7f), modifier = Modifier.size(15.dp))
         }
     }
 }
 
 @Composable
 private fun MediaButton(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit) {
-    Box(Modifier.size(40.dp).clip(CircleShape).clickable(onClickLabel = label, onClick = onClick), contentAlignment = Alignment.Center) {
-        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(22.dp))
+    Box(Modifier.size(36.dp).clip(CircleShape).clickable(onClickLabel = label, onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(20.dp))
     }
 }

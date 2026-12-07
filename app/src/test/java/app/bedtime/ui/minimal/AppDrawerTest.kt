@@ -216,4 +216,17 @@ class AppDrawerTest {
         assertEquals(null, lookUpWord("call mum"))
         assertEquals(null, lookUpWord("a"))
     }
+
+    @Test
+    fun keywordShowsImmediatelyBeforeSpaceAndNarrowsOnSpace() {
+        val maps = SearchTarget(SearchTarget.Kind.MAPS, "pkg.maps", "Maps")
+        val readyBare = app.bedtime.data.Keywords.Ready("maps:pkg.maps", "m", dedicated = false)
+        val bare = AppDrawer.results("m", apps, listOf(maps), emptyList(), null, keywordReady = readyBare)
+        assertTrue(bare.first() is DrawerResult.KeywordPrompt)
+        assertTrue(bare.any { it is DrawerResult.App && it.app.label == "maps" })
+
+        val readySpace = app.bedtime.data.Keywords.Ready("maps:pkg.maps", "m", dedicated = true)
+        val narrowed = AppDrawer.results("m ", apps, listOf(maps), emptyList(), null, keywordReady = readySpace)
+        assertEquals(listOf(DrawerResult.KeywordPrompt("maps:pkg.maps", "m", "search maps…")), narrowed)
+    }
 }

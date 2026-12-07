@@ -13,6 +13,13 @@ object Keywords {
     /** Where something typed with a keyword goes ([key]), and the words left after the keyword. */
     data class Hit(val key: String, val words: String)
 
+    /**
+     * A keyword typed on its own before any query words follow it ("m", "m ", "wp", "@").
+     * [dedicated] is true once a trailing space was typed or the keyword is a sign ("@"), meaning
+     * the user unambiguously entered keyword mode rather than starting to type an app's name.
+     */
+    data class Ready(val key: String, val keyword: String, val dedicated: Boolean)
+
     /** A few to start with, each only where it doesn't clash with one already taken. */
     fun defaults(choices: List<SearchChoice>, notes: List<NoteTarget>): Map<String, String> {
         val out = linkedMapOf<String, String>()
@@ -69,6 +76,25 @@ object Keywords {
                 else -> continue
             }.trim()
             if (words.isNotEmpty() || key.startsWith(APP)) return Hit(key, words)
+        }
+        return null
+    }
+
+    /**
+     * Recognises a non-app keyword as soon as it is typed ("m", "m ", "wp", "@"), before any query
+     * words follow. Longer keywords win over shorter ones.
+     */
+    fun ready(query: String, keywords: Map<String, String>): Ready? {
+        val q = query.trimStart()
+        if (q.isEmpty()) return null
+        val trimmed = q.trimEnd()
+        val hasTrailingSpace = q.length > trimmed.length
+        for ((key, keyword) in keywords.entries.sortedByDescending { it.value.length }) {
+            if (keyword.isEmpty() || key.startsWith(APP)) continue
+            if (trimmed.equals(keyword, ignoreCase = true)) {
+                val isSign = keyword.none { it.isLetterOrDigit() }
+                return Ready(key, keyword, dedicated = hasTrailingSpace || isSign)
+            }
         }
         return null
     }

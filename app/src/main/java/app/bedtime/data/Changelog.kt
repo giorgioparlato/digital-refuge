@@ -13,6 +13,21 @@ data class ChangelogEntry(val versionCode: Int, val versionName: String, val lin
 object Changelog {
     val entries: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            112,
+            "0.9.66",
+            listOf(
+                "First-run setup is shorter: pick your distracting apps, bedtime, and permissions, with the full walkthrough still in settings › get started.",
+                "Swipe to delete now gives you five seconds to undo before a schedule or journal entry is gone.",
+                "Just next time: skip the next run of a repeating schedule or shift its start (−30 min to +2 h) without changing the rest of the week.",
+                "Insights: one quiet suggestion at a time from your own relative patterns (worth-it answers, heaviest hours with the apps used most then, extended limits, escaped schedules, and mood loops), with 30-day dismissal, a quiet rest of the day, and a switch to turn them off.",
+                "Insights charts gain a dashed daily-budget line, sage/rose change pills, a Y-axis on day hours, and total hours with top apps when tapping a month.",
+                "Settings are grouped into fewer pages with a shared home/lock switcher on gestures, and settings › get started › choose features lets you hide launcher, lock screen, notes, microjournal, habits, or voice notes without losing any data.",
+                "Focus tab sections share one heading and card style with inline + block, + limit, and + schedule actions, and limit cards show progress along a slim bottom rail.",
+                "Minimal home screen: compact clickable schedule pill beside the date (opens focus on tap), right-aligned habit dots, a single-line music row, and a subtle mark above the app list. Notes put indent/outdent first, and search recognises keywords as soon as you type them.",
+                "Deeper warm charcoal surfaces across the app while keeping warm cream text, plus Charcoal as a home and lock screen background option alongside default Graphite.",
+            ),
+        ),
+        ChangelogEntry(
             111,
             "0.9.65",
             listOf(

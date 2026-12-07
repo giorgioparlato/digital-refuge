@@ -52,6 +52,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -317,10 +318,11 @@ internal fun PhoneStats(
     if (period == UsePeriod.MONTH) {
         // Six months, and more as they're kept, up to twelve.
         val count = UseMonths.span(months, YearMonth.from(start))
+        val monthBudget = dailyBudgetSeconds(homeStyle, wholePhone = true)
         SectionCard(title = "The last $count months", subtitle = "A day on average in each month. Tap one for more") {
             val six = UseMonths.last(months, YearMonth.from(start), count)
             var tapped by rememberSaveable { mutableStateOf<String?>(null) }
-            MonthBars(six) { tapped = it.month }
+            MonthBars(six, budget = monthBudget) { tapped = it.month }
             UseMonths.average(six)?.let { avg ->
                 val low = six.filter { it.perDay != null }.takeIf { it.size >= 2 }?.minByOrNull { it.perDay ?: 0L }
                 Spacer(Modifier.height(6.dp))
@@ -331,11 +333,14 @@ internal fun PhoneStats(
                 )
             }
             Spacer(Modifier.height(10.dp))
-            ChartKey(all = true, distracting = true, outline = null)
+            ChartKey(all = true, distracting = true, outline = null, budget = "budget · ${UseWords.compact((monthBudget / 60).toInt())}")
             tapped?.let { key -> six.firstOrNull { it.month == key } }?.let { month ->
                 MonthGlance(
                     month,
                     before = months[YearMonth.parse(month.month).minusMonths(1).toString()],
+                    useDays = use.days,
+                    labels = labels,
+                    distractingApps = use.distractingApps,
                     onOpen = {
                         tapped = null
                         go(UsePeriod.MONTH, YearMonth.parse(month.month).atDay(1))
@@ -363,6 +368,7 @@ internal fun PhoneStats(
         }
         // A week in distracting apps alone: those bars, and those outlines.
         val distractingOnly = period == UsePeriod.WEEK && !weekWhole
+        val weekBudget = if (period == UsePeriod.WEEK) dailyBudgetSeconds(homeStyle, weekWhole) else null
         // A day's hour tapped, to read its minutes and unlocks under the chart.
         var hour by remember(start) { mutableStateOf<Int?>(null) }
         val context = LocalContext.current
@@ -387,6 +393,8 @@ internal fun PhoneStats(
             groupLabel = if (period == UsePeriod.DAY) { i -> "$i" } else { i -> "${i + 1}" },
             guideEvery = if (period == UsePeriod.DAY) 6 else null,
             marks = if (period == UsePeriod.DAY) totals.slots.map { it.third } else null,
+            budget = weekBudget,
+            showYAxis = period == UsePeriod.DAY,
             picked = if (period == UsePeriod.DAY) hour else todayIndex,
             onPick = when (period) {
                 UsePeriod.DAY -> { i -> hour = if (hour == i) null else i }
@@ -395,8 +403,13 @@ internal fun PhoneStats(
             },
         )
         Spacer(Modifier.height(10.dp))
-        // What the grey, the green and the outlines are.
-        ChartKey(all = !distractingOnly, distracting = true, outline = against.takeIf { comparison?.slots?.isNotEmpty() == true })
+        // What the grey, the clay rose, the outlines and the budget line are.
+        ChartKey(
+            all = !distractingOnly,
+            distracting = true,
+            outline = against.takeIf { comparison?.slots?.isNotEmpty() == true },
+            budget = weekBudget?.let { "budget · ${UseWords.compact((it / 60).toInt())}" },
+        )
         // A day of the week tapped: it against its own day of what the week is set against, the week still behind.
         weekGlance?.let(LocalDate::ofEpochDay)?.let { date ->
             val (dayVersus, dayPicked) = UsePeriods.dayOfWeekVersus(date, versus)
@@ -841,6 +854,7 @@ private fun DaySheet(
                     groupLabel = { i -> "$i" },
                     guideEvery = 6,
                     marks = totals.slots.map { it.third },
+                    showYAxis = true,
                 )
                 Spacer(Modifier.height(8.dp))
                 val picked = hour
@@ -900,11 +914,11 @@ private fun DaySheet(
 
 /** A figure on a small card of its own: the time, big, and what it is under it. */
 @Composable
-private fun GlanceCard(value: String, label: String, valueColour: Color, modifier: Modifier) {
+private fun GlanceCard(value: String, label: String, valueColour: Color, modifier: Modifier, compact: Boolean = false) {
     val c = Obsidian.colors
-    Column(modifier.clip(RoundedCornerShape(14.dp)).background(c.textNormal.copy(alpha = 0.06f)).padding(horizontal = 14.dp, vertical = 12.dp)) {
-        Text(value, style = MaterialTheme.typography.titleLarge, color = valueColour)
-        Text(label, style = MaterialTheme.typography.labelSmall, color = c.textFaint)
+    Column(modifier.clip(RoundedCornerShape(14.dp)).background(c.textNormal.copy(alpha = 0.06f)).padding(horizontal = if (compact) 11.dp else 14.dp, vertical = 12.dp)) {
+        Text(value, style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge, color = valueColour, maxLines = 1)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = c.textFaint, maxLines = 1)
     }
 }
 
@@ -942,7 +956,7 @@ private fun BudgetDialog(
     onSave: (Int) -> Unit,
 ) {
     val c = Obsidian.colors
-    var minutes by remember { mutableStateOf(current) }
+    var minutes by remember { mutableIntStateOf(current) }
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = c.bgSecondary,
@@ -1083,35 +1097,43 @@ private fun Step(icon: androidx.compose.ui.graphics.vector.ImageVector, label: S
     }
 }
 
-/** A figure, what it stands for, and how it moved: less in the accent, more in a warm colour. */
+/** The user's daily budget in seconds, for either the whole phone or distracting apps. */
+private fun dailyBudgetSeconds(style: app.bedtime.data.HomeStyle, wholePhone: Boolean): Long {
+    val widget = listOfNotNull(style.useWidget, style.lockUseWidget).firstOrNull { it.chosen(wholePhone) } ?: style.useWidget
+    return widget.allowance(wholePhone) * 60L
+}
+
+/** A figure, what it stands for, and how it moved as a compact semantic pill: less in sage, more in clay rose. */
 @Composable
 private fun Figure(value: String, label: String, now: Long?, then: Long?, modifier: Modifier) {
     val c = Obsidian.colors
     Column(modifier) {
-        Text(value, fontSize = 22.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Light, color = c.textNormal)
+        Text(value, fontSize = 21.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, color = c.textNormal)
         Text(label, style = MaterialTheme.typography.labelSmall, color = c.textFaint)
+        Spacer(Modifier.height(5.dp))
         val change = if (now != null && then != null) UsePeriods.change(now, then) else null
+        val (pillBg, pillFg, pillText) = when {
+            change == null -> Triple(Color.Transparent, Color.Transparent, " ")
+            change == 0 -> Triple(c.interactive, c.textFaint, "= same")
+            change < 0 -> Triple(c.accent.copy(alpha = 0.14f), c.accentText, "↓ ${-change}%")
+            else -> Triple(c.distracting.copy(alpha = 0.16f), c.distracting, "↑ $change%")
+        }
         Text(
-            when {
-                change == null -> " "
-                change == 0 -> "= the same"
-                change < 0 -> "↓ ${-change}%"
-                else -> "↑ $change%"
-            },
-            style = MaterialTheme.typography.labelMedium,
-            color = when {
-                change == null || change == 0 -> c.textFaint
-                change < 0 -> c.accentText
-                // More than before: the brighter grey, as less is told in the accent.
-                else -> c.textNormal
-            },
+            pillText,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+            color = pillFg,
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(pillBg)
+                .padding(horizontal = if (change != null) 7.dp else 0.dp, vertical = 2.dp),
         )
     }
 }
 
 /**
- * Columns, one a slot: all of it in the soft tone, the distracting part in the accent from the foot, the
- * compared period as a faint outline behind.
+ * Columns, one a slot: all of it in the soft tone, the distracting part in clay rose from the foot, the
+ * compared period as a faint outline behind, and an optional dashed daily [budget] line across the bars.
  */
 @Composable
 private fun Bars(
@@ -1131,67 +1153,116 @@ private fun Bars(
     guideEvery: Int? = null,
     /** A dot over each slot as big as its count against the most: a day's unlocks by the hour. */
     marks: List<Int>? = null,
+    /** Optional daily budget target in seconds, drawn as a horizontal dashed sage line across the bar area. */
+    budget: Long? = null,
+    /** Adds a compact Y-axis (top, half, 0) and faint horizontal guide lines so hourly bar heights have clear scale. */
+    showYAxis: Boolean = false,
 ) {
     val c = Obsidian.colors
-    val most = maxOf(slots.maxOfOrNull { it.first } ?: 0L, ghost?.maxOrNull() ?: 0L).coerceAtLeast(1)
+    val rawMost = maxOf(slots.maxOfOrNull { it.first } ?: 0L, ghost?.maxOrNull() ?: 0L, budget ?: 0L).coerceAtLeast(1)
+    val most = if (showYAxis) hourAxisCeiling(rawMost) else rawMost
     val gap = if (slots.size > 10) 2.dp else 6.dp
     val mostMarks = marks?.maxOrNull()?.coerceAtLeast(1) ?: 1
-    Row(
-        Modifier.fillMaxWidth().then(
-            if (guideEvery != null) {
-                Modifier.drawBehind {
-                    val g = gap.toPx()
-                    val slot = (size.width - g * (slots.size - 1)) / slots.size
-                    (guideEvery until slots.size step guideEvery).forEach { i ->
-                        val x = i * (slot + g) - g / 2
-                        drawLine(c.border, androidx.compose.ui.geometry.Offset(x, 0f), androidx.compose.ui.geometry.Offset(x, size.height), strokeWidth = 1.dp.toPx())
-                    }
-                }
-            } else {
-                Modifier
-            },
-        ),
-        horizontalArrangement = Arrangement.spacedBy(gap),
-        verticalAlignment = Alignment.Bottom,
-    ) {
-        slots.forEachIndexed { i, (all, distracting, unlocks) ->
+    val budgetLineColor = c.accentText.copy(alpha = 0.65f)
+    val yAxisWidth = 28.dp
+    val yAxisGap = 6.dp
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+        if (showYAxis) {
             Column(
-                Modifier.weight(1f).clip(RoundedCornerShape(4.dp)).then(if (onPick != null) Modifier.clickable { onPick(i) } else Modifier),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                Modifier
+                    .width(yAxisWidth)
+                    .padding(bottom = if (axisEvery == null) 20.dp else 0.dp)
+                    .height(height.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.End,
             ) {
-                if (figures != null) {
-                    Text(figures(i) ?: "", style = MaterialTheme.typography.labelSmall, color = if (i == picked) c.textNormal else c.textMuted, maxLines = 1, softWrap = false)
-                    Spacer(Modifier.height(4.dp))
-                }
-                if (marks != null) {
-                    // Unlocks: none, no dot; the most in an hour, the biggest.
-                    Box(Modifier.height(10.dp), contentAlignment = Alignment.Center) {
-                        val n = marks.getOrNull(i) ?: 0
-                        if (n > 0) {
-                            Box(Modifier.size((3 + 5f * n / mostMarks).dp).clip(androidx.compose.foundation.shape.CircleShape).background(c.textNormal.copy(alpha = if (i == picked) 0.9f else 0.5f)))
+                Text(barTime(most), style = MaterialTheme.typography.labelSmall, color = c.textFaint, maxLines = 1, softWrap = false)
+                Text(barTime(most / 2), style = MaterialTheme.typography.labelSmall, color = c.textFaint, maxLines = 1, softWrap = false)
+                Text("0", style = MaterialTheme.typography.labelSmall, color = c.textFaint, maxLines = 1, softWrap = false)
+            }
+            Spacer(Modifier.width(yAxisGap))
+        }
+        Row(
+            Modifier.weight(1f).then(
+                if (guideEvery != null) {
+                    Modifier.drawBehind {
+                        val g = gap.toPx()
+                        val slot = (size.width - g * (slots.size - 1)) / slots.size
+                        (guideEvery until slots.size step guideEvery).forEach { i ->
+                            val x = i * (slot + g) - g / 2
+                            drawLine(c.border, androidx.compose.ui.geometry.Offset(x, 0f), androidx.compose.ui.geometry.Offset(x, size.height), strokeWidth = 1.dp.toPx())
                         }
                     }
-                    Spacer(Modifier.height(2.dp))
-                }
-                Box(Modifier.fillMaxWidth().height(height.dp), contentAlignment = Alignment.BottomCenter) {
-                    ghost?.getOrNull(i)?.takeIf { it > 0 }?.let { g ->
-                        Box(Modifier.fillMaxWidth().height((height * g.toFloat() / most).dp).border(1.dp, c.textFaint.copy(alpha = 0.7f), RoundedCornerShape(3.dp)))
+                } else {
+                    Modifier
+                },
+            ),
+            horizontalArrangement = Arrangement.spacedBy(gap),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            slots.forEachIndexed { i, (all, distracting, unlocks) ->
+                Column(
+                    Modifier.weight(1f).clip(RoundedCornerShape(4.dp)).then(if (onPick != null) Modifier.clickable { onPick(i) } else Modifier),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    if (figures != null) {
+                        Text(figures(i) ?: "", style = MaterialTheme.typography.labelSmall, color = if (i == picked) c.textNormal else c.textMuted, maxLines = 1, softWrap = false)
+                        Spacer(Modifier.height(4.dp))
                     }
-                    val bar = (height * all.toFloat() / most).dp
-                    Box(Modifier.fillMaxWidth().height(bar).clip(RoundedCornerShape(3.dp)).background(c.textNormal.copy(alpha = if (i == picked) 0.35f else 0.18f))) {
-                        val part = if (all > 0) distracting.toFloat() / all else 0f
-                        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(bar * part).background(c.distracting.copy(alpha = if (i == picked) 1f else 0.8f)))
+                    if (marks != null) {
+                        // Unlocks: none, no dot; the most in an hour, the biggest.
+                        Box(Modifier.height(10.dp), contentAlignment = Alignment.Center) {
+                            val n = marks.getOrNull(i) ?: 0
+                            if (n > 0) {
+                                Box(Modifier.size((3 + 5f * n / mostMarks).dp).clip(androidx.compose.foundation.shape.CircleShape).background(c.textNormal.copy(alpha = if (i == picked) 0.9f else 0.5f)))
+                            }
+                        }
+                        Spacer(Modifier.height(2.dp))
                     }
-                }
-                if (axisEvery == null) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(axis(i) ?: "", style = MaterialTheme.typography.labelSmall, color = if (i == picked) c.textNormal else c.textFaint, maxLines = 1)
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(height.dp)
+                            .drawBehind {
+                                if (showYAxis) {
+                                    val guide = c.border.copy(alpha = 0.45f)
+                                    val stroke = 0.75.dp.toPx()
+                                    drawLine(guide, androidx.compose.ui.geometry.Offset(0f, 0f), androidx.compose.ui.geometry.Offset(size.width, 0f), strokeWidth = stroke)
+                                    drawLine(guide, androidx.compose.ui.geometry.Offset(0f, size.height / 2f), androidx.compose.ui.geometry.Offset(size.width, size.height / 2f), strokeWidth = stroke)
+                                    drawLine(guide, androidx.compose.ui.geometry.Offset(0f, size.height), androidx.compose.ui.geometry.Offset(size.width, size.height), strokeWidth = stroke)
+                                }
+                                if (budget != null && budget > 0) {
+                                    val y = size.height * (1f - budget.toFloat() / most)
+                                    drawLine(
+                                        budgetLineColor,
+                                        androidx.compose.ui.geometry.Offset(0f, y),
+                                        androidx.compose.ui.geometry.Offset(size.width, y),
+                                        strokeWidth = 1.25.dp.toPx(),
+                                        pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())),
+                                    )
+                                }
+                            },
+                        contentAlignment = Alignment.BottomCenter,
+                    ) {
+                        ghost?.getOrNull(i)?.takeIf { it > 0 }?.let { g ->
+                            Box(Modifier.fillMaxWidth().height((height * g.toFloat() / most).dp).border(1.dp, c.textFaint.copy(alpha = 0.7f), RoundedCornerShape(3.dp)))
+                        }
+                        val bar = (height * all.toFloat() / most).dp
+                        Box(Modifier.fillMaxWidth().height(bar).clip(RoundedCornerShape(3.dp)).background(c.textNormal.copy(alpha = if (i == picked) 0.35f else 0.18f))) {
+                            val part = if (all > 0) distracting.toFloat() / all else 0f
+                            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(bar * part).background(c.distracting.copy(alpha = if (i == picked) 1f else 0.8f)))
+                        }
+                    }
+                    if (axisEvery == null) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(axis(i) ?: "", style = MaterialTheme.typography.labelSmall, color = if (i == picked) c.textNormal else c.textFaint, maxLines = 1)
+                    }
                 }
             }
         }
     }
     if (axisEvery != null) {
-        Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp, start = if (showYAxis) yAxisWidth + yAxisGap else 0.dp)) {
             slots.indices.chunked(axisEvery).forEach { group ->
                 Text(groupLabel(group.first()), style = MaterialTheme.typography.labelSmall, color = c.textFaint, maxLines = 1, modifier = Modifier.weight(group.size.toFloat()))
             }
@@ -1199,25 +1270,39 @@ private fun Bars(
     }
 }
 
-/** A column a month, as tall as its daily average on the phone, the distracting part in the accent. */
+/** Tidy ceiling in seconds for an hourly Y-axis (10m, 20m, 30m, 40m, or 1h) so the scale reads cleanly. */
+internal fun hourAxisCeiling(maxSeconds: Long): Long = when {
+    maxSeconds <= 10 * 60L -> 10 * 60L
+    maxSeconds <= 20 * 60L -> 20 * 60L
+    maxSeconds <= 30 * 60L -> 30 * 60L
+    maxSeconds <= 40 * 60L -> 40 * 60L
+    else -> 60 * 60L
+}
+
+/** A column a month, as tall as its daily average on the phone, the distracting part in clay rose, with optional dashed [budget] line. */
 @Composable
-private fun MonthBars(months: List<UsageMonth>, onMonth: (UsageMonth) -> Unit) {
+private fun MonthBars(months: List<UsageMonth>, budget: Long? = null, onMonth: (UsageMonth) -> Unit) {
     val c = Obsidian.colors
-    val most = months.maxOf { it.perDay ?: 0L }.coerceAtLeast(1)
+    val most = maxOf(months.maxOf { it.perDay ?: 0L }, budget ?: 0L).coerceAtLeast(1)
     // More than seven are too narrow for a time each and a short name: this month's and the highest's
     // times alone, and each month's first letter.
     val slim = months.size > 7
     val highest = months.indices.maxByOrNull { months[it].perDay ?: 0L }
     val average = UseMonths.average(months)
     val gap = if (slim) 5.dp else 10.dp
-    val line = c.textFaint
+    val avgLine = c.textFaint.copy(alpha = 0.5f)
+    val budgetLine = c.accentText.copy(alpha = 0.65f)
     Column(Modifier.fillMaxWidth()) {
-        // The bars from a shared foot, with the day on average across them as a faint dashed line behind.
+        // The bars from a shared foot, with the average and daily budget as faint dashed lines behind.
         Row(
             Modifier.fillMaxWidth().height(86.dp).drawBehind {
                 average?.let { avg ->
                     val y = size.height - 64.dp.toPx() * avg / most
-                    drawLine(line, androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(size.width, y), strokeWidth = 1.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())))
+                    drawLine(avgLine, androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(size.width, y), strokeWidth = 1.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 4.dp.toPx())))
+                }
+                budget?.takeIf { it > 0 }?.let { b ->
+                    val y = size.height - 64.dp.toPx() * b / most
+                    drawLine(budgetLine, androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(size.width, y), strokeWidth = 1.25.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 3.dp.toPx())))
                 }
             },
             horizontalArrangement = Arrangement.spacedBy(gap),
@@ -1257,10 +1342,10 @@ private fun MonthBars(months: List<UsageMonth>, onMonth: (UsageMonth) -> Unit) {
     }
 }
 
-/** What a chart's marks are: the grey for all of it, the green for distracting apps, the outline for what it's set against. */
+/** What a chart's marks are: the grey for all of it, clay rose for distracting apps, the outline for what it's set against, and dashed sage for your budget. */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun ChartKey(all: Boolean, distracting: Boolean, outline: String?) {
+private fun ChartKey(all: Boolean, distracting: Boolean, outline: String?, budget: String? = null) {
     val c = Obsidian.colors
     @Composable
     fun Swatch(fill: Color?, label: String) {
@@ -1277,15 +1362,43 @@ private fun ChartKey(all: Boolean, distracting: Boolean, outline: String?) {
         if (all) Swatch(c.textNormal.copy(alpha = 0.25f), "on the phone")
         if (distracting) Swatch(c.distracting, "in distracting apps")
         if (outline != null) Swatch(null, outline)
+        if (budget != null) {
+            val lineColor = c.accentText.copy(alpha = 0.75f)
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 14.dp, bottom = 4.dp)) {
+                Box(
+                    Modifier.width(14.dp).height(10.dp).drawBehind {
+                        val y = size.height / 2f
+                        drawLine(
+                            lineColor,
+                            androidx.compose.ui.geometry.Offset(0f, y),
+                            androidx.compose.ui.geometry.Offset(size.width, y),
+                            strokeWidth = 1.5.dp.toPx(),
+                            pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 2.dp.toPx())),
+                        )
+                    },
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(budget, style = MaterialTheme.typography.labelSmall, color = c.accentText)
+            }
+        }
     }
 }
 
 /**
- * A month from the last ones at a glance: its day on average, on the phone and in distracting apps, how
- * much of it was distracting, against the month before, its busiest day; then the month itself.
+ * A month from the last ones at a glance: total hours, its day on average on the phone and in
+ * distracting apps, against the month before, its calendar heatmap, its most used apps in order,
+ * and the way into the whole month.
  */
 @Composable
-private fun MonthGlance(month: UsageMonth, before: UsageMonth?, onOpen: () -> Unit, onDismiss: () -> Unit) {
+private fun MonthGlance(
+    month: UsageMonth,
+    before: UsageMonth?,
+    useDays: Map<Long, UseDay>,
+    labels: Map<String, String>,
+    distractingApps: Set<String>,
+    onOpen: () -> Unit,
+    onDismiss: () -> Unit,
+) {
     val c = Obsidian.colors
     val ym = YearMonth.parse(month.month)
     val all = month.perDay ?: 0L
@@ -1300,66 +1413,107 @@ private fun MonthGlance(month: UsageMonth, before: UsageMonth?, onOpen: () -> Un
     // Each day shaded by its time in distracting apps; the whole phone's, for months kept only that way.
     val shading = month.dailyDistracting.ifEmpty { month.daily }
     val busiest = shading.maxByOrNull { it.value }
+    // Apps for this month: from the month's own breakdown, or summed from kept days in that month.
+    val appTotals = remember(month, useDays) {
+        val raw = month.apps.ifEmpty {
+            val from = ym.atDay(1).toEpochDay()
+            val to = ym.atEndOfMonth().toEpochDay()
+            buildMap<String, Long> {
+                (from..to).mapNotNull { useDays[it] }.forEach { d ->
+                    d.apps.forEach { (pkg, s) -> if (s > 0) put(pkg, (get(pkg) ?: 0L) + s) }
+                }
+            }
+        }
+        raw.filterValues { it >= 60 }.entries.sortedByDescending { it.value }.map { it.key to it.value }
+    }
+    var moreApps by remember { mutableStateOf(false) }
     app.bedtime.ui.minimal.HomeSheetDialog(onDismiss) {
         app.bedtime.ui.minimal.HomeSheet(c.bgPrimary, c.textFaint) {
-            Text(ym.month.getDisplayName(TextStyle.FULL, Locale.getDefault()) + " " + ym.year, style = MaterialTheme.typography.titleLarge, color = c.textNormal)
-            if (before != null) {
-                Text("Against " + YearMonth.parse(before.month).month.getDisplayName(TextStyle.FULL, Locale.getDefault()), style = MaterialTheme.typography.bodySmall, color = c.textFaint)
-            }
-            Spacer(Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GlanceCard(UseWords.short(distracting), listOfNotNull("a day distracting", change(distracting, before?.distractingPerDay)).joinToString(" · "), c.distracting, Modifier.weight(1f))
-                GlanceCard(UseWords.short(all), listOfNotNull("a day on the phone", change(all, before?.perDay)).joinToString(" · "), c.textNormal, Modifier.weight(1f))
-            }
-            if (shading.isNotEmpty()) {
-                Spacer(Modifier.height(16.dp))
-                val most = shading.values.maxOrNull()?.coerceAtLeast(1) ?: 1
-                val lead = ym.atDay(1).dayOfWeek.value - 1
-                val cells = List(lead) { null } + (1..ym.lengthOfMonth()).toList()
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        listOf("M", "T", "W", "T", "F", "S", "S").forEach {
-                            Text(it, style = MaterialTheme.typography.labelSmall, color = c.textFaint, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.weight(1f))
-                        }
-                    }
-                    cells.chunked(7).forEach { week ->
+            Column(Modifier.weight(1f, fill = false).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                Text(ym.month.getDisplayName(TextStyle.FULL, Locale.getDefault()) + " " + ym.year, style = MaterialTheme.typography.titleLarge, color = c.textNormal)
+                val subtitle = listOfNotNull(
+                    "${UseWords.short(month.total)} total",
+                    if (month.total > 0) "${month.distracting * 100 / month.total}% distracting" else null,
+                    "${month.days} days",
+                    before?.let { "vs " + YearMonth.parse(it.month).month.getDisplayName(TextStyle.SHORT, Locale.getDefault()) },
+                ).joinToString(" · ")
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = c.textMuted, modifier = Modifier.padding(top = 2.dp))
+                Spacer(Modifier.height(14.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GlanceCard(UseWords.short(month.total), listOfNotNull("total", change(month.total, before?.total)).joinToString(" · "), c.textNormal, Modifier.weight(1f), compact = true)
+                    GlanceCard(UseWords.short(all), listOfNotNull("a day", change(all, before?.perDay)).joinToString(" · "), c.textNormal, Modifier.weight(1f), compact = true)
+                    GlanceCard(UseWords.short(distracting), listOfNotNull("distracting/d", change(distracting, before?.distractingPerDay)).joinToString(" · "), c.distracting, Modifier.weight(1f), compact = true)
+                }
+                if (shading.isNotEmpty()) {
+                    Spacer(Modifier.height(16.dp))
+                    val most = shading.values.maxOrNull()?.coerceAtLeast(1) ?: 1
+                    val lead = ym.atDay(1).dayOfWeek.value - 1
+                    val cells = List(lead) { null } + (1..ym.lengthOfMonth()).toList()
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            (week + List(7 - week.size) { null }).forEach { day ->
-                                Box(Modifier.weight(1f).height(30.dp), contentAlignment = Alignment.Center) {
-                                    if (day != null) {
-                                        val share = (shading[day] ?: 0L).toFloat() / most
-                                        Box(
-                                            Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp))
-                                                .background(if (month.dailyDistracting.isEmpty()) c.textNormal.copy(alpha = 0.06f + 0.4f * share) else c.distracting.copy(alpha = 0.12f + 0.75f * share))
-                                                .then(if (day == busiest?.key) Modifier.border(1.5.dp, c.textNormal, RoundedCornerShape(6.dp)) else Modifier),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Text("$day", style = MaterialTheme.typography.labelSmall, color = if (share > 0.65f) c.bgPrimary else c.textNormal)
+                            listOf("M", "T", "W", "T", "F", "S", "S").forEach {
+                                Text(it, style = MaterialTheme.typography.labelSmall, color = c.textFaint, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.weight(1f))
+                            }
+                        }
+                        cells.chunked(7).forEach { week ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                (week + List(7 - week.size) { null }).forEach { day ->
+                                    Box(Modifier.weight(1f).height(30.dp), contentAlignment = Alignment.Center) {
+                                        if (day != null) {
+                                            val share = (shading[day] ?: 0L).toFloat() / most
+                                            Box(
+                                                Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp))
+                                                    .background(if (month.dailyDistracting.isEmpty()) c.textNormal.copy(alpha = 0.06f + 0.4f * share) else c.distracting.copy(alpha = 0.12f + 0.75f * share))
+                                                    .then(if (day == busiest?.key) Modifier.border(1.5.dp, c.textNormal, RoundedCornerShape(6.dp)) else Modifier),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Text("$day", style = MaterialTheme.typography.labelSmall, color = if (share > 0.65f) c.bgPrimary else c.textNormal)
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
                     }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        (if (month.dailyDistracting.isEmpty()) "Darker, more time on the phone" else "Darker, more time in distracting apps") +
+                            (busiest?.let { (day, seconds) -> " · busiest, " + ym.atDay(day).format(DateTimeFormatter.ofPattern("EEEE d", Locale.getDefault())) + ": " + UseWords.short(seconds) } ?: ""),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.textFaint,
+                    )
                 }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    (if (month.dailyDistracting.isEmpty()) "Darker, more time on the phone" else "Darker, more time in distracting apps") +
-                        (busiest?.let { (day, seconds) -> " · busiest, " + ym.atDay(day).format(DateTimeFormatter.ofPattern("EEEE d", Locale.getDefault())) + ": " + UseWords.short(seconds) } ?: ""),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = c.textFaint,
-                )
+                if (appTotals.isNotEmpty()) {
+                    Spacer(Modifier.height(16.dp))
+                    Text("Used most", style = MaterialTheme.typography.labelLarge, color = c.textFaint)
+                    Spacer(Modifier.height(8.dp))
+                    val topSeconds = appTotals.first().second.coerceAtLeast(1)
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        (if (moreApps) appTotals else appTotals.take(5)).forEach { (pkg, seconds) ->
+                            Column {
+                                Row(verticalAlignment = Alignment.Bottom) {
+                                    VerbatimText(labels[pkg] ?: pkg, style = MaterialTheme.typography.bodyMedium, color = c.textNormal, modifier = Modifier.weight(1f))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(UseWords.short(seconds), style = MaterialTheme.typography.bodyMedium, color = c.textMuted)
+                                }
+                                Spacer(Modifier.height(4.dp))
+                                Box(
+                                    Modifier.fillMaxWidth(seconds.toFloat() / topSeconds).height(5.dp).clip(RoundedCornerShape(50))
+                                        .background(if (pkg in distractingApps) c.distracting else c.textNormal.copy(alpha = 0.25f)),
+                                )
+                            }
+                        }
+                    }
+                    if (appTotals.size > 5) {
+                        Text(
+                            if (moreApps) "Fewer" else "All ${appTotals.size} apps",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = c.textFaint,
+                            modifier = Modifier.padding(top = 6.dp).clip(RoundedCornerShape(8.dp)).clickable { moreApps = !moreApps }.padding(vertical = 6.dp),
+                        )
+                    }
+                }
             }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                listOfNotNull(
-                    "${UseWords.short(month.total)} in all",
-                    if (month.total > 0) "${month.distracting * 100 / month.total}% distracting" else null,
-                    "${month.days} days used",
-                ).joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall,
-                color = c.textMuted,
-            )
             SheetPill("The month ›", onOpen)
         }
     }

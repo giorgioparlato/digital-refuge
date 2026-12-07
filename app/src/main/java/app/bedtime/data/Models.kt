@@ -169,12 +169,23 @@ data class UnlockAction(
     val pauseMinutes: Int = 15,
 )
 
-/** Result of a completed unlock: either the specific occurrence was ended, or the schedule is paused. */
+/**
+ * Result of an unlock or a planned one-off change for a single occurrence:
+ * - [endedOccurrenceStart] / [pausedUntil]: set when unlocking early mid-session;
+ * - [skippedOccurrenceStart]: skips one upcoming occurrence, by its regular start epoch-millis;
+ * - [shiftedOccurrenceStart] + [shiftMinutes]: shifts one upcoming occurrence earlier or later.
+ */
 @Serializable
 data class ScheduleOverride(
     val endedOccurrenceStart: Long? = null,
     val pausedUntil: Long? = null,
-)
+    val skippedOccurrenceStart: Long? = null,
+    val shiftedOccurrenceStart: Long? = null,
+    val shiftMinutes: Int = 0,
+) {
+    /** True when a one-off skip or shift is currently stored. */
+    val hasPlan: Boolean get() = skippedOccurrenceStart != null || (shiftedOccurrenceStart != null && shiftMinutes != 0)
+}
 
 /** A running block, as epoch-millis [start, end). */
 @Serializable
@@ -760,6 +771,12 @@ data class AppSettings(
     val weeklyNotedWeek: Long = 0L,
     /** The week whose look back was put away in insights, before its time was up. */
     val lookBackPutAway: Long = 0L,
+    /** Quiet suggestions in insights derived from your own patterns; off hides them all. */
+    val insightNudges: Boolean = true,
+    /** Dismissed insight suggestions (key -> epoch day dismissed); each stays quiet for 30 days. */
+    val dismissedNudges: Map<String, Long> = emptyMap(),
+    /** Epoch day the last insight suggestion was dismissed, keeping insights quiet for the rest of that day. */
+    val nudgeQuietDay: Long = 0L,
     /** The dictionary looked in when you have several, by name; null for all of them. */
     val lookUpDictionary: String? = null,
     /** The microjournal in refuge notes, and in the quick note: on to start with (new installs), off if you'd rather. */
@@ -831,6 +848,13 @@ data class AppSettings(
      * back on ("later" waits as long again). Null, never.
      */
     val offCoverMinutes: Int? = null,
+    /** Optional features shown in settings, tabs and widgets (Settings › Get started › Choose features); null keeps them on. */
+    val featureLauncher: Boolean? = null,
+    val featureLockScreen: Boolean? = null,
+    val featureNotes: Boolean? = null,
+    val featureJournal: Boolean? = null,
+    val featureHabits: Boolean? = null,
+    val featureVoice: Boolean? = null,
 ) {
     /** Whether sessions cover Android's off switches: as set, or as any of [schedules] did before it was one switch. */
     fun coversOffSwitches(schedules: List<Schedule>): Boolean = coverOffSwitches ?: (schedules.isEmpty() || schedules.any { it.lockSettings })

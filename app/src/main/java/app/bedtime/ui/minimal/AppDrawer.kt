@@ -130,6 +130,9 @@ sealed interface DrawerResult {
 
     /** One of an app's own shortcuts, run straight from here. */
     data class Shortcut(val shortcut: app.bedtime.data.AppShortcut) : DrawerResult
+
+    /** A keyword typed on its own ("m", "m ", "@"), showing its destination right away before words follow. */
+    data class KeywordPrompt(val key: String, val keyword: String, val label: String) : DrawerResult
 }
 
 object AppDrawer {
@@ -161,6 +164,8 @@ object AppDrawer {
         found: Map<String, List<DrawerResult>> = emptyMap(),
         /** What the words say after a contact's name, for their messaging buttons. */
         message: String = "",
+        /** A keyword typed on its own before query words follow ("m", "m ", "@"). */
+        keywordReady: Keywords.Ready? = null,
     ): List<DrawerResult> {
         val q = query.trim()
         if (q.isEmpty()) return emptyList()
@@ -179,6 +184,24 @@ object AppDrawer {
             put(SearchOrder.CONTACTS, contacts.map { DrawerResult.Contact(it, message) })
         }
         if (keyword != null) return offers[keyword.key].orEmpty()
+        if (keywordReady != null) {
+            val prompt = keywordPrompt(keywordReady, targets, noteTargets)
+            if (keywordReady.dedicated) {
+                if (keywordReady.key == SearchOrder.BLOCKS) {
+                    val readyBlocks = found[SearchOrder.BLOCKS].orEmpty()
+                    if (readyBlocks.isNotEmpty()) return readyBlocks
+                }
+                return listOf(prompt)
+            }
+            val chosen = (choices ?: SearchOrder.defaults(targets, noteTargets)).filter { it.on }.flatMap { offers[it.key].orEmpty() }
+            return buildList {
+                add(prompt)
+                matching.forEach { add(DrawerResult.App(it)) }
+                if (q.length >= 2 && "notes".startsWith(q.lowercase())) add(DrawerResult.OpenNotes)
+                addAll(chosen.filterNot(::isAction))
+                addAll(chosen.filter(::isAction))
+            }
+        }
         // What was found (apps, contacts, notes, files, settings pages) comes before what would be done
         // with the words, each part in your order, so the two never interleave.
         val chosen = (choices ?: SearchOrder.defaults(targets, noteTargets)).filter { it.on }.flatMap { offers[it.key].orEmpty() }
@@ -188,6 +211,36 @@ object AppDrawer {
             addAll(chosen.filterNot(::isAction))
             addAll(chosen.filter(::isAction))
         }
+    }
+
+    /** Prompt shown when a keyword has been typed on its own, before any query words follow. */
+    fun keywordPrompt(ready: Keywords.Ready, targets: List<SearchTarget>, noteTargets: List<NoteTarget>): DrawerResult.KeywordPrompt {
+        val target = targets.firstOrNull { it.key == ready.key }
+        val noteTarget = noteTargets.firstOrNull { SearchOrder.noteKey(it) == ready.key }
+        val label = when {
+            target != null -> when (target.kind) {
+                SearchTarget.Kind.WEB -> "search the web…"
+                SearchTarget.Kind.WIKIPEDIA -> "search wikipedia…"
+                SearchTarget.Kind.MAPS -> "search maps…"
+                SearchTarget.Kind.LOOKUP -> "look up in ${target.appLabel.lowercase()}…"
+                SearchTarget.Kind.SPOTIFY -> "search spotify…"
+            }
+            noteTarget != null -> "add to ${noteTarget.name.lowercase()}…"
+            ready.key == SearchOrder.REFUGE_NOTES -> "save in refuge notes…"
+            ready.key == SearchOrder.CALENDAR -> "add to calendar…"
+            ready.key == SearchOrder.CONTACTS -> "find a contact…"
+            ready.key == SearchOrder.ALARM -> "set an alarm…"
+            ready.key == SearchOrder.TIMER -> "set a timer…"
+            ready.key == SearchOrder.SETTINGS -> "find a setting…"
+            ready.key == SearchOrder.OBSIDIAN -> "search obsidian…"
+            ready.key == SearchOrder.FILES -> "search files…"
+            ready.key == SearchOrder.CALCULATOR -> "calculate…"
+            ready.key == SearchOrder.BLOCKS -> "start a block…"
+            ready.key == SearchOrder.SHORTCUTS -> "search shortcuts…"
+            ready.key == SearchOrder.DICTIONARY -> "look up a word…"
+            else -> "search…"
+        }
+        return DrawerResult.KeywordPrompt(ready.key, ready.keyword, label)
     }
 
     /**
@@ -475,6 +528,7 @@ private fun ResultRow(
             }
             is DrawerResult.Shortcut -> "${result.shortcut.label.lowercase()} · ${result.shortcut.app.lowercase()}"
             is DrawerResult.Meaning -> "${result.definition.word}: ${app.bedtime.data.StarDicts.preview(result.definition)}"
+            is DrawerResult.KeywordPrompt -> result.label
         }
         val icon: ImageVector? = when (result) {
             is DrawerResult.App -> null
@@ -496,6 +550,21 @@ private fun ResultRow(
                 result.role == DrawerResult.FileRole.OPEN_IN_FILES -> LineIcons.Share
                 result.file.isFolder -> app.bedtime.ui.components.BedtimeIcons.Folder
                 else -> LineIcons.List
+            }
+            is DrawerResult.KeywordPrompt -> when {
+                result.key.startsWith("maps:") -> LineIcons.LocationOn
+                result.key.startsWith("lookup:") || result.key == SearchOrder.DICTIONARY -> LineIcons.Info
+                result.key.startsWith("spotify:") -> Icons.Default.PlayArrow
+                result.key.startsWith("web:") || result.key.startsWith("wikipedia:") -> LineIcons.Search
+                result.key == SearchOrder.CALENDAR -> LineIcons.DateRange
+                result.key == SearchOrder.CONTACTS -> LineIcons.Call
+                result.key == SearchOrder.CALCULATOR -> LineIcons.Add
+                result.key == SearchOrder.ALARM || result.key == SearchOrder.TIMER -> LineIcons.Notifications
+                result.key == SearchOrder.SETTINGS -> LineIcons.Settings
+                result.key == SearchOrder.OBSIDIAN -> LineIcons.Create
+                result.key == SearchOrder.FILES -> app.bedtime.ui.components.BedtimeIcons.Folder
+                result.key == SearchOrder.BLOCKS -> app.bedtime.ui.components.BedtimeIcons.Refuge
+                else -> LineIcons.Edit
             }
             else -> LineIcons.Edit
         }
@@ -520,6 +589,20 @@ private fun ResultRow(
                 Row(Modifier.padding(top = 8.dp)) {
                     chatApps.forEach { app -> ContactButton(app.label, p) { onAction(DrawerResult.Chat(result.hit, app, result.message)) } }
                 }
+            }
+        } else if (result is DrawerResult.KeywordPrompt) {
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                Text(label, fontSize = (26 * names).sp, lineHeight = (32 * names).sp, color = p.text, modifier = Modifier.weight(1f))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    result.keyword,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = p.accent,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(p.accent.copy(alpha = 0.14f))
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                )
             }
         } else if (result is DrawerResult.App || result == DrawerResult.OpenNotes) {
             Text(label, fontSize = (26 * names).sp, lineHeight = (32 * names).sp, color = p.text, maxLines = 2, overflow = TextOverflow.Ellipsis)

@@ -25,10 +25,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import app.bedtime.ui.components.BedtimeIcons
+import app.bedtime.ui.stats.HeatColours
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -147,8 +152,9 @@ internal fun limitSummary(limit: AppLimit): String {
 }
 
 /**
- * A limit as a card that fills like a tide as the day's minutes go: what's left on the right, and
- * underneath the limit itself in a line. No border; the fill and the card's own tone carry it.
+ * A limit card sharing the focus tab's icon-and-card grammar: leading icon, name and remaining time
+ * cleanly aligned, and a thin bottom progress rail that warms from sage through cream to clay rose
+ * as the daily budget fills up (so progress never slices across the text).
  */
 @Composable
 internal fun LimitCard(limit: AppLimit, today: UsageDay, todayDay: Long, onClick: () -> Unit) {
@@ -163,6 +169,7 @@ internal fun LimitCard(limit: AppLimit, today: UsageDay, todayDay: Long, onClick
     val pause = rules.pauseSeconds?.takeIf { it > 0 }?.let { "${formatWaitSeconds(it)} pause" }
     val tide = if (budget == null || lifted) 0f else (used.toFloat() / total.coerceAtLeast(1)).coerceIn(0f, 1f)
     val opensLeft = Limits.opensLeft(limit, rules.apps.firstOrNull().orEmpty(), today)?.takeIf { rules.shared || rules.apps.size == 1 }
+    val depleted = (budget != null && !lifted && used >= total) || (budget == null && opensLeft != null && opensLeft <= 0)
     val left = when {
         budget == null && opensLeft != null -> if (opensLeft <= 0) "no opens left" else if (opensLeft == 1) "1 open left" else "$opensLeft opens left"
         budget == null -> pause.orEmpty()
@@ -181,29 +188,55 @@ internal fun LimitCard(limit: AppLimit, today: UsageDay, todayDay: Long, onClick
             limit.next != null && limit.nextFromDay > todayDay -> add("looser from tomorrow")
         }
     }.joinToString(" · ")
-    Box(
-        Modifier.fillMaxWidth().clip(shape).background(c.bgSecondary)
+    // Smooth sage → cream → clay rose along the daily budget rail (halfway = cream, full = clay rose).
+    val railColor = if (tide > 0f) HeatColours.at((tide * 1000).toLong(), 500L, 1000L) else c.accent
+    val statusColor = if (depleted || tide >= 0.8f) c.distracting else c.textNormal
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(c.bgSecondary)
             .clickable(onClickLabel = "Edit ${limit.name}", onClick = onClick),
     ) {
-        if (tide > 0f) {
-            Box(Modifier.matchParentSize()) {
-                Box(Modifier.fillMaxHeight().fillMaxWidth(tide).background(c.accent.copy(alpha = 0.16f)))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                BedtimeIcons.Hourglass,
+                contentDescription = null,
+                tint = if (depleted || tide >= 0.8f) c.distracting else c.accent,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        limit.name.ifBlank { "unnamed limit" },
+                        style = MaterialTheme.typography.titleSmall,
+                        color = c.textNormal,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        left,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = if (depleted || tide >= 0.8f) FontWeight.Medium else null,
+                        color = statusColor,
+                    )
+                }
+                Spacer(Modifier.height(3.dp))
+                Text(details, style = MaterialTheme.typography.bodySmall, color = c.textSoft)
             }
         }
-        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp)) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(
-                    limit.name.ifBlank { "unnamed limit" },
-                    fontSize = 16.sp,
-                    lineHeight = 24.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = c.textNormal,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(left, style = MaterialTheme.typography.bodyMedium, color = c.textNormal)
+        if (budget != null && !lifted) {
+            Box(Modifier.fillMaxWidth().height(3.dp).background(c.interactive)) {
+                if (tide > 0f) {
+                    Box(Modifier.fillMaxWidth(tide).height(3.dp).background(railColor))
+                }
             }
-            Spacer(Modifier.height(2.dp))
-            Text(details, fontSize = 13.sp, lineHeight = 18.sp, color = c.textSoft)
         }
     }
 }

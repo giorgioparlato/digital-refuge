@@ -19,6 +19,8 @@ data class UseDay(
     val complete: Boolean = false,
     /** Unlocks by hour of the day, where known. */
     val unlockHours: Map<Int, Int> = emptyMap(),
+    /** Seconds by app for each hour (0–23), populated from Android usage events. */
+    val hourApps: Map<Int, Map<String, Long>> = emptyMap(),
 ) {
     val total: Long get() = all.values.sum()
     val distractingTotal: Long get() = distracting.values.sum()
@@ -71,11 +73,17 @@ object PhoneUsage {
         val opens = mutableMapOf<Long, MutableMap<String, Int>>()
         val unlocks = mutableMapOf<Long, Int>()
         val unlockHours = mutableMapOf<Long, MutableMap<Int, Int>>()
+        val hourApps = mutableMapOf<Long, MutableMap<Int, MutableMap<String, Long>>>()
         fun dayOf(at: Long) = Instant.ofEpochMilli(at).atZone(zone).toLocalDate().toEpochDay()
         fun add(pkg: String, start: Long, end: Long) {
             HourlyUse.split(maxOf(start, from), minOf(end, to), zone).forEach { (day, hours) ->
                 val dayAll = all.getOrPut(day) { mutableMapOf() }
-                hours.forEach { (h, s) -> dayAll[h] = (dayAll[h] ?: 0L) + s }
+                val dayHourApps = hourApps.getOrPut(day) { mutableMapOf() }
+                hours.forEach { (h, s) ->
+                    dayAll[h] = (dayAll[h] ?: 0L) + s
+                    val inHour = dayHourApps.getOrPut(h) { mutableMapOf() }
+                    inHour[pkg] = (inHour[pkg] ?: 0L) + s
+                }
                 if (pkg in distractingApps) {
                     val dayDistracting = distracting.getOrPut(day) { mutableMapOf() }
                     hours.forEach { (h, s) -> dayDistracting[h] = (dayDistracting[h] ?: 0L) + s }
@@ -121,7 +129,17 @@ object PhoneUsage {
         close(to)
         val days = all.keys + opens.keys + unlocks.keys
         return days.associateWith { day ->
-            UseDay(day, all[day].orEmpty(), distracting[day].orEmpty(), apps[day].orEmpty(), opens[day].orEmpty(), unlocks[day] ?: 0, complete = true, unlockHours = unlockHours[day].orEmpty())
+            UseDay(
+                day,
+                all[day].orEmpty(),
+                distracting[day].orEmpty(),
+                apps[day].orEmpty(),
+                opens[day].orEmpty(),
+                unlocks[day] ?: 0,
+                complete = true,
+                unlockHours = unlockHours[day].orEmpty(),
+                hourApps = hourApps[day].orEmpty(),
+            )
         }
     }
 
@@ -192,6 +210,8 @@ data class UsageMonth(
     val days: Int = 0,
     val daily: Map<Int, Long> = emptyMap(),
     val dailyDistracting: Map<Int, Long> = emptyMap(),
+    /** Seconds by package for this month, for the month's most-used apps list. */
+    val apps: Map<String, Long> = emptyMap(),
 ) {
     /** Seconds a day on average, over the days that had any use. */
     val perDay: Long? get() = if (days > 0) total / days else null
@@ -207,12 +227,16 @@ object UseMonths {
         val key = key(day.day)
         val month = months.firstOrNull { it.month == key } ?: UsageMonth(key)
         val date = java.time.LocalDate.ofEpochDay(day.day).dayOfMonth
+        val mergedApps = if (day.apps.isEmpty()) month.apps else month.apps.toMutableMap().apply {
+            day.apps.forEach { (pkg, s) -> if (s > 0) this[pkg] = (this[pkg] ?: 0L) + s }
+        }
         val added = month.copy(
             total = month.total + day.total,
             distracting = month.distracting + day.distractingTotal,
             days = month.days + 1,
             daily = month.daily + (date to day.total),
             dailyDistracting = month.dailyDistracting + (date to day.distractingTotal),
+            apps = mergedApps,
         )
         return (months.filterNot { it.month == key } + added).sortedBy { it.month }
     }
@@ -235,12 +259,15 @@ object UseMonths {
             .entries.associate { (month, list) ->
                 val key = "%04d-%02d".format(month.year, month.monthValue)
                 val days = if (month == java.time.YearMonth.from(today)) today.dayOfMonth else month.lengthOfMonth()
-                key to UsageMonth(key, list.sumOf { it.seconds }, list.filter { it.pkg in distracting }.sumOf { it.seconds }, days)
+                val apps = list.groupBy { it.pkg }.mapValues { (_, items) -> items.sumOf { it.seconds } }.filterValues { it >= 60 }
+                key to UsageMonth(key, list.sumOf { it.seconds }, list.filter { it.pkg in distracting }.sumOf { it.seconds }, days, apps = apps)
             }
 
     /** Android's months where it has them, refuge's own for the rest; Android's keep refuge's days, which it has none of. */
     fun merge(fromAndroid: Map<String, UsageMonth>, own: Map<String, UsageMonth>): Map<String, UsageMonth> =
-        own + fromAndroid.mapValues { (key, month) -> own[key]?.let { month.copy(daily = it.daily, dailyDistracting = it.dailyDistracting) } ?: month }
+        own + fromAndroid.mapValues { (key, month) ->
+            own[key]?.let { month.copy(daily = it.daily, dailyDistracting = it.dailyDistracting, apps = month.apps.ifEmpty { it.apps }) } ?: month
+        }
 
     /**
      * How many months to show up to [current]: from the first with any use, at least [MIN] and at most

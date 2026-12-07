@@ -106,17 +106,26 @@ import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
 /**
- * The pages settings opens onto, one per place: each holds everything about that place, and nothing
- * about it lives anywhere else. Search, notes and cover messages are pages of their own already.
+ * The consolidated settings hubs (Option B): each groups related screens into clearly labeled cards,
+ * while Notes, Microjournal and Habits stay one tap away on the first page.
  */
 enum class SettingsPlace(val route: String, val title: String, val intro: String) {
     START(Routes.SETTINGS_START, "Get started", "Give refuge what it needs, set it up again, see how sessions work, and discover what else it does."),
-    HOME(Routes.SETTINGS_HOME, "Home screen", "Use refuge as your launcher, or only during sessions. Choose its look, widgets and gestures."),
-    LOCK(Routes.SETTINGS_LOCK, "Lock screen", "Use refuge's lockscreen with only what you choose: the time, widgets and the notifications you want."),
-    FOCUS(Routes.SETTINGS_FOCUS, "Focus", "How sessions work: what blocked apps show, and when refuge asks you to pause or journal."),
-    APPS(Routes.SETTINGS_APPS, "Apps", "Choose your distracting apps, the ones that never get blocked, and groups to pick many apps at once."),
-    SHORTCUTS(Routes.SETTINGS_SHORTCUTS, "Shortcuts", "Start a block without opening the app."),
-    ABOUT(Routes.SETTINGS_ABOUT, "About & backup", "Back up your settings and history, see credits, and check anything that went wrong."),
+    FOCUS(Routes.SETTINGS_FOCUS, "Focus & apps", "Your distracting apps, app groups, staying blocked during sessions, cover messages and check-ins."),
+    SCREENS(Routes.SETTINGS_HOME, "Screens & search", "Refuge's home screen, lock screen, look, widgets, gestures, the app list and search."),
+    ABOUT(Routes.SETTINGS_ABOUT, "Shortcuts & backup", "Start a block from a widget or tile, back up your settings and history, see credits, and check recent problems."),
+    ;
+
+    companion object {
+        /** Resolves current and legacy hub routes to their consolidated [SettingsPlace]. */
+        fun forRoute(route: String): SettingsPlace? = when (route) {
+            Routes.SETTINGS_START -> START
+            Routes.SETTINGS_FOCUS, Routes.SETTINGS_APPS -> FOCUS
+            Routes.SETTINGS_HOME, Routes.SETTINGS_LOCK -> SCREENS
+            Routes.SETTINGS_ABOUT, Routes.SETTINGS_SHORTCUTS -> ABOUT
+            else -> null
+        }
+    }
 }
 
 @Composable
@@ -443,18 +452,28 @@ internal fun SettingsContent(
                         Rows(first.take(1))
                         Spacer(Modifier.height(14.dp))
                         Rows(first.drop(1).filter { it.group == 1 })
-                        SectionLabel("Writing & habits", Modifier.padding(start = 2.dp))
-                        Rows(first.filter { it.group == 2 })
+                        val writingAndHabits = first.filter { it.group == 2 }
+                        if (writingAndHabits.isNotEmpty()) {
+                            SectionLabel("Writing & habits", Modifier.padding(start = 2.dp))
+                            Rows(writingAndHabits)
+                        }
                         Spacer(Modifier.height(14.dp))
                         Rows(first.filter { it.group == 3 })
                         Footer(version)
                     }
                 } else {
                     Text(place.intro, style = MaterialTheme.typography.bodyMedium, color = c.textMuted, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
-                    if (place == SettingsPlace.SHORTCUTS) {
+                    if (place == SettingsPlace.ABOUT) {
                         Shortcuts(blocks, settings.tileBlockId, canPinWidget, onTileBlock, onAddWidget)
+                    }
+                    val pageEntries = entries.filter { it.place == place && !it.searchOnly }
+                    if (pageEntries.any { it.section != null }) {
+                        pageEntries.groupBy { it.section }.forEach { (section, group) ->
+                            section?.let { SectionLabel(it, Modifier.padding(start = 2.dp)) }
+                            Rows(group)
+                        }
                     } else {
-                        Rows(entries.filter { it.place == place && !it.searchOnly })
+                        Rows(pageEntries)
                     }
                     if (place == SettingsPlace.ABOUT) Footer(version)
                 }
@@ -563,7 +582,7 @@ private fun settingsEntries(
             else -> "$stepsLeft steps left"
         }
         // Alone at the top: the one row that can be wrong, so its steps left show here too.
-        add(Entry(null, LineIcons.Build, "Get started", "$steps · set up again · how it works · discover features", "get started start begin", go(SettingsPlace.START.route)))
+        add(Entry(null, LineIcons.Build, "Get started", "$steps · choose features · set up again · how it works", "get started start begin choose features modules extras", go(SettingsPlace.START.route)))
 
         // ---------------------------------------------------------------- get started
         val start = SettingsPlace.START
@@ -577,230 +596,119 @@ private fun settingsEntries(
                 go(Routes.SETUP),
             ),
         )
+        add(
+            Entry(
+                start,
+                BedtimeIcons.Grid,
+                "Choose features",
+                app.bedtime.data.Features.summary(s),
+                "choose features modules extras toggle hide show launcher lock screen notes microjournal habits voice",
+                go(Routes.FEATURES),
+            ),
+        )
         add(Entry(start, BedtimeIcons.Leaf, "Set up again", "Go through setup again, starting from what you have now", "setup set up again intro walkthrough onboarding first run", go(Routes.WALKTHROUGH)))
         add(Entry(start, LineIcons.Info, "How it works", "What a session blocks, and how to leave early", "how it works help", go(Routes.ONBOARDING)))
         add(Entry(start, Icons.Default.Star, "Discover features", "See what refuge does, each with a short look at how it works", "discover features tour what else habits notes quick notes voice obsidian widgets search dictionary home screen lock screen insights", go(Routes.DISCOVER)))
-        // Apps first after setup: what every session and limit is made of.
-        add(Entry(null, BedtimeIcons.Grid, "Apps", "Groups · always available · distracting", "apps", go(SettingsPlace.APPS.route)))
-        add(
-            Entry(
-                null,
-                LineIcons.Home,
-                "Home screen",
-                (if (s.homeScreen) "Your launcher" else "In minimal sessions") + " · look, widgets, gestures, the app list",
-                "home screen minimal launcher",
-                go(SettingsPlace.HOME.route),
-            ),
-        )
-        add(
-            Entry(
-                null,
-                LineIcons.Lock,
-                "Lock screen",
-                when {
-                    s.homeScreen && style.lockAlways -> "All the time"
-                    style.lockScreen -> "In sessions"
-                    else -> "Off"
-                } + " · look, widgets, notifications, gestures",
-                "lock screen",
-                go(SettingsPlace.LOCK.route),
-            ),
-        )
-        add(
-            Entry(
-                null,
-                LineIcons.Search,
-                "Search",
-                "What it offers, keywords, contacts, folders, the calendar",
-                "search keyword keywords web maps contacts messaging whatsapp signal telegram alarm timer calculator settings pages files folder obsidian spotify blocks calendar events dictionary dictionaries look up definition meaning",
-                go(Routes.SEARCH),
-            ),
-        )
+
+        val launcherOn = app.bedtime.data.Features.isOn(s, app.bedtime.data.RefugeFeature.LAUNCHER)
+        val lockOn = app.bedtime.data.Features.isOn(s, app.bedtime.data.RefugeFeature.LOCK_SCREEN)
+        val notesOn = app.bedtime.data.Features.isOn(s, app.bedtime.data.RefugeFeature.NOTES)
+        val journalOn = app.bedtime.data.Features.isOn(s, app.bedtime.data.RefugeFeature.JOURNAL)
+        val habitsOn = app.bedtime.data.Features.isOn(s, app.bedtime.data.RefugeFeature.HABITS)
+        val voiceOn = app.bedtime.data.Features.isOn(s, app.bedtime.data.RefugeFeature.VOICE)
+
+        // ---------------------------------------------------------------- first page: core hubs (group 1)
+        val focusSummary = buildList {
+            if (s.distractingApps.isNotEmpty()) add("${s.distractingApps.size} distracting")
+            if (s.groups.isNotEmpty()) add(if (s.groups.size == 1) "1 group" else "${s.groups.size} groups")
+            add("covers & check-ins")
+        }.joinToString(" · ")
         add(
             Entry(
                 null,
                 BedtimeIcons.Target,
-                "Focus",
-                "Off switches · reminder · cover messages · journal · moods · a nudge",
-                "focus sessions check-ins checkins pause journal ask why mood moods how do you feel nudge cover",
+                "Focus & apps",
+                focusSummary,
+                "focus apps sessions groups always available distracting check-ins checkins pause journal ask why mood moods how do you feel nudge cover",
                 go(SettingsPlace.FOCUS.route),
             ),
         )
-        // Both guard every session, so neither can be switched off while one runs.
-        val locked = " · can't be changed while a session runs".takeIf { inSession }.orEmpty()
+        val screensSummary = buildList {
+            add(if (launcherOn && s.homeScreen) "launcher on" else "minimal in sessions")
+            if (lockOn) {
+                add(
+                    when {
+                        s.homeScreen && style.lockAlways -> "lock always"
+                        style.lockScreen -> "lock in sessions"
+                        else -> "lock off"
+                    },
+                )
+            }
+            add(if (launcherOn) "look, widgets & search" else "look & widgets")
+        }.joinToString(" · ")
         add(
             Entry(
-                SettingsPlace.FOCUS,
-                LineIcons.Lock,
-                "Cover Android's off switches",
-                "During a session, blocks the Android settings that would turn refuge off or uninstall it$locked",
-                "cover off switches settings uninstall accessibility guard sessions",
-                trailing = { ObsidianToggle(s.coversOffSwitches(schedules), { on -> onChange { it.copy(coverOffSwitches = on) } }, enabled = !inSession) },
-            ),
-        )
-        add(
-            Entry(
-                SettingsPlace.FOCUS,
-                BedtimeIcons.Contrast,
-                "Full-screen reminder",
-                "If blocking is turned off during a session, a full screen stays up until you turn it back on$locked",
-                "full screen reminder takeover overlay switched off sessions",
-                trailing = { ObsidianToggle(s.remindsFullScreen, { on -> onChange { it.copy(fullScreenReminder = on) }; if (on) onNeedOverlay() }, enabled = !inSession) },
-            ),
-        )
-        add(
-            Entry(
-                SettingsPlace.FOCUS,
-                BedtimeIcons.Contrast,
-                "When blocking stays off",
-                s.offCoverMinutes?.let { "Outside a session, a full screen after $it min, until you switch it back on" } ?: "Off",
-                "blocking off accessibility switched off cover full screen reminder outside sessions later",
-                onChooseOffCover,
-            ),
-        )
-        add(Entry(null, LineIcons.Edit, "Notes", "Where quick notes go · the to-do · words · voice notes", "notes note quick to-do todo obsidian daily file words voice", go(Routes.QUICK_NOTES), group = 2))
-        add(Entry(null, LineIcons.DateRange, "Microjournal", if (s.journalOn) "An entry a day · prompts · moods" else "Off", "journal journalling microjournal prompts struthless vent gratitude mindset diary", go(Routes.SETTINGS_JOURNAL), group = 2))
-        // Habits live in insights, or a tab of their own; here too, to be found.
-        add(Entry(null, LineIcons.CheckCircle, "Habits", "Your habits, habit sets, and a tab for them", "habits habit streak sets tab", go(Routes.HABITS), group = 2))
-        add(Entry(null, LineIcons.Edit, "Journal sections and prompts", "Change, delete or add your own", "journal prompts sections struthless vent obligations mindset gratitude ideation trajectory", go(Routes.JOURNAL_PROMPTS), searchOnly = true))
-        add(
-            Entry(
-                SettingsPlace.FOCUS,
-                BedtimeIcons.Block,
-                "Cover messages",
-                "The messages you see when opening a blocked app · ${app.bedtime.data.CoverMessages.all(s).size}",
-                "cover message messages words blocked",
-                go(Routes.COVER_MESSAGES),
-            ),
-        )
-        add(Entry(null, LineIcons.Build, "Shortcuts", "Home-screen widget and quick-settings tile", "shortcuts widget tile quick settings start block", go(SettingsPlace.SHORTCUTS.route), group = 3))
-        add(Entry(null, LineIcons.Info, "About & backup", "Export and import · credits · recent problems", "about backup version help credits problems", go(SettingsPlace.ABOUT.route), group = 3))
-
-
-        // ---------------------------------------------------------------- home screen
-        val home = SettingsPlace.HOME
-        // Switched on and off in setup, where Android is asked about it too; said here, a tap away.
-        add(
-            Entry(
-                home,
+                null,
                 LineIcons.Home,
-                "Everyday launcher",
-                when {
-                    !s.homeScreen -> "Off · only during quiet sessions"
-                    isDefaultHome -> "On · refuge is your home screen"
-                    else -> "On, but not your home app yet"
-                },
-                "launcher home screen default home app everyday",
-                go(Routes.LAUNCHER),
-            ),
-        )
-        add(Entry(home, LineIcons.Edit, "Look", "Colours, sizes and fonts", "colour color theme background accent text font size top space look status bar logo mark arrow notes button", go(Routes.HOME_STYLE)))
-        add(Entry(home, BedtimeIcons.Grid, "Widgets", "Choose what it shows", WIDGET_WORDS, go(Routes.STYLE_SHOWN)))
-        add(Entry(home, LineIcons.Refresh, "Gestures", "Open an app, write a note, start a block…", "gesture gestures swipe double tap home blocks", go(Routes.STYLE_GESTURES)))
-        add(
-            Entry(
-                home,
-                Icons.Default.Star,
-                "The app list",
-                "Favourites, hidden apps, your own names, keywords, sizes",
-                "favourites favorites hidden hide apps rename names keyword icons app names size list",
-                go(Routes.APP_LIST),
+                if (launcherOn) "Screens & search" else "Screens",
+                screensSummary,
+                "home screen lock screen minimal launcher look widgets gestures app list search keyword contacts folders calendar dictionary",
+                go(SettingsPlace.SCREENS.route),
             ),
         )
 
-        // ---------------------------------------------------------------- lock screen
-        val lock = SettingsPlace.LOCK
-        add(Entry(lock, LineIcons.Lock, "In sessions", "Show it while a schedule or block runs", "lock screen sessions", trailing = { ObsidianToggle(style.lockScreen, onLockScreen) }))
-        add(
-            Entry(
-                lock,
-                LineIcons.Lock,
-                "Outside sessions too",
-                if (s.homeScreen) "All the time, as your launcher's" else "Only when refuge is your launcher",
-                "lock screen always launcher",
-                trailing = { ObsidianToggle(style.lockAlways && s.homeScreen, onLockAlways, enabled = s.homeScreen) },
-            ),
-        )
-        add(Entry(lock, LineIcons.Edit, "Look", "Colours, sizes and fonts, separate from home", "lock screen colour color theme background accent font size look", go(Routes.HOME_STYLE_LOCK)))
-        add(Entry(lock, BedtimeIcons.Grid, "Widgets", "Choose what it shows", "lock screen $WIDGET_WORDS", go(Routes.STYLE_SHOWN_LOCK)))
-        add(
-            Entry(
-                lock,
-                LineIcons.Notifications,
-                "Notifications",
-                if (style.lockNotifications) "From the apps and people you choose" else "Off",
-                "notifications messages reply replies people contacts circles groups lock screen rain alert weather your week sunday note",
-                go(Routes.STYLE_NOTIFICATIONS),
-            ),
-        )
-        add(Entry(lock, LineIcons.KeyboardArrowUp, "Gestures", "An app, the camera, screen off…", "gesture gestures swipe double tap lock camera screen off", go(Routes.STYLE_SWIPES)))
+        // ---------------------------------------------------------------- first page: writing & habits (group 2 — direct 1-tap links)
+        if (notesOn) {
+            add(
+                Entry(
+                    null,
+                    LineIcons.Edit,
+                    "Notes",
+                    if (voiceOn) "Where quick notes go · the to-do · words · voice notes" else "Where quick notes go · the to-do · words",
+                    "notes note quick to-do todo obsidian daily file words" + if (voiceOn) " voice" else "",
+                    go(Routes.QUICK_NOTES),
+                    group = 2,
+                ),
+            )
+        }
+        if (journalOn) {
+            add(Entry(null, LineIcons.DateRange, "Microjournal", if (s.journalOn) "An entry a day · prompts · moods" else "Off", "journal journalling microjournal prompts struthless vent gratitude mindset diary", go(Routes.SETTINGS_JOURNAL), group = 2))
+            add(Entry(null, LineIcons.Edit, "Journal sections and prompts", "Change, delete or add your own", "journal prompts sections struthless vent obligations mindset gratitude ideation trajectory", go(Routes.JOURNAL_PROMPTS), searchOnly = true))
+        }
+        if (habitsOn) {
+            // Habits live in insights, or a tab of their own; here too, to be found.
+            add(Entry(null, LineIcons.CheckCircle, "Habits", "Your habits, habit sets, and a tab for them", "habits habit streak sets tab", go(Routes.HABITS), group = 2))
+        }
 
-        // ---------------------------------------------------------------- focus: after its switches and covers, the check-ins
-        val checkins = SettingsPlace.FOCUS
-        add(Entry(checkins, LineIcons.Info, "Journal after unlocking", whyWords(s.askOnUnlock), "why ask why unlock unlocking question journal struthless", go(Routes.WHY)))
+        // ---------------------------------------------------------------- first page: shortcuts & backup (group 3)
         add(
             Entry(
-                checkins,
-                LineIcons.Notifications,
-                "A nudge after time in a row",
-                s.runNudgeMinutes?.let { "A reminder after $it min on the phone without a break" } ?: "Off",
-                "nudge time in a row long stretch reminder minutes break",
-                onChooseNudge,
-            ),
-        )
-        add(
-            Entry(
-                checkins,
-                LineIcons.CheckCircle,
-                "Was it worth it?",
-                s.worthMinutes?.let { "Asked after $it min or more in a distracting app" } ?: "Off",
-                "worth it worth regret time well spent distracting apps ask after",
-                onChooseWorth,
-            ),
-        )
-        // The look back on the week: something refuge tells you on its own, so with the check-ins.
-        add(
-            Entry(
-                checkins,
-                LineIcons.Notifications,
-                "A note on Sunday evening",
-                "Your week, once it's over; and in insights until Monday ends",
-                "week weekly note sunday look back summary notification",
-                trailing = { ObsidianToggle(s.weeklyNote, { on -> onChange { it.copy(weeklyNote = on) } }) },
-            ),
-        )
-        // Last of the check-ins.
-        add(
-            Entry(
-                checkins,
+                null,
                 LineIcons.Info,
-                "Moods",
-                // What they're for, not which they are: those are on their page.
-                moodsWords(s),
-                "mood moods feeling feelings tag tags hungry angry lonely tired bored happy anxious how do you feel now",
-                go(Routes.MOODS),
+                "Shortcuts & backup",
+                "Widget & tile · export & import · credits · problems",
+                "shortcuts widget tile quick settings start block about backup version help credits problems",
+                go(SettingsPlace.ABOUT.route),
+                group = 3,
             ),
         )
 
-        // ---------------------------------------------------------------- apps
-        val apps = SettingsPlace.APPS
+        // ---------------------------------------------------------------- focus & apps
+        val focus = SettingsPlace.FOCUS
         add(
             Entry(
-                apps,
-                BedtimeIcons.Grid,
-                "App groups",
-                when (s.groups.size) {
-                    0 -> "Pick many apps at once with one tap"
-                    1 -> "1 group"
-                    else -> "${s.groups.size} groups"
-                },
-                "groups apps",
-                go(Routes.GROUPS),
+                focus,
+                BedtimeIcons.Hourglass,
+                "Distracting apps",
+                (if (s.distractingApps.isEmpty()) "None yet" else "${s.distractingApps.size} apps") + " · what counts as a distracted hour",
+                "distraction distracting tracker hours dots",
+                go(Routes.DISTRACTION),
+                section = "Apps",
             ),
         )
         add(
             Entry(
-                apps,
+                focus,
                 LineIcons.Warning,
                 "Always-available apps",
                 when (s.alwaysAvailable.size) {
@@ -810,32 +718,253 @@ private fun settingsEntries(
                 },
                 "always available emergency maps authenticator",
                 go(Routes.ALWAYS_AVAILABLE),
+                section = "Apps",
             ),
         )
         add(
             Entry(
-                apps,
-                BedtimeIcons.Hourglass,
-                "Distracting apps",
-                (if (s.distractingApps.isEmpty()) "None yet" else "${s.distractingApps.size} apps") + " · what counts as a distracted hour",
-                "distraction distracting tracker hours dots",
-                go(Routes.DISTRACTION),
+                focus,
+                BedtimeIcons.Grid,
+                "App groups",
+                when (s.groups.size) {
+                    0 -> "Pick many apps at once with one tap"
+                    1 -> "1 group"
+                    else -> "${s.groups.size} groups"
+                },
+                "groups apps",
+                go(Routes.GROUPS),
+                section = "Apps",
             ),
         )
+        // Both guard every session, so neither can be switched off while one runs.
+        val locked = " · can't be changed while a session runs".takeIf { inSession }.orEmpty()
+        add(
+            Entry(
+                focus,
+                LineIcons.Lock,
+                "Cover Android's off switches",
+                "During a session, blocks the Android settings that would turn refuge off or uninstall it$locked",
+                "cover off switches settings uninstall accessibility guard sessions",
+                trailing = { ObsidianToggle(s.coversOffSwitches(schedules), { on -> onChange { it.copy(coverOffSwitches = on) } }, enabled = !inSession) },
+                section = "Staying blocked",
+            ),
+        )
+        add(
+            Entry(
+                focus,
+                BedtimeIcons.Contrast,
+                "Full-screen reminder",
+                "If blocking is turned off during a session, a full screen stays up until you turn it back on$locked",
+                "full screen reminder takeover overlay switched off sessions",
+                trailing = { ObsidianToggle(s.remindsFullScreen, { on -> onChange { it.copy(fullScreenReminder = on) }; if (on) onNeedOverlay() }, enabled = !inSession) },
+                section = "Staying blocked",
+            ),
+        )
+        add(
+            Entry(
+                focus,
+                BedtimeIcons.Contrast,
+                "When blocking stays off",
+                s.offCoverMinutes?.let { "Outside a session, a full screen after $it min, until you switch it back on" } ?: "Off",
+                "blocking off accessibility switched off cover full screen reminder outside sessions later",
+                onChooseOffCover,
+                section = "Staying blocked",
+            ),
+        )
+        add(
+            Entry(
+                focus,
+                BedtimeIcons.Block,
+                "Cover messages",
+                "The messages you see when opening a blocked app · ${app.bedtime.data.CoverMessages.all(s).size}",
+                "cover message messages words blocked",
+                go(Routes.COVER_MESSAGES),
+                section = "Staying blocked",
+            ),
+        )
+        if (journalOn) {
+            add(Entry(focus, LineIcons.Info, "Journal after unlocking", whyWords(s.askOnUnlock), "why ask why unlock unlocking question journal struthless", go(Routes.WHY), section = "Check-ins"))
+        }
+        add(
+            Entry(
+                focus,
+                LineIcons.Notifications,
+                "A nudge after time in a row",
+                s.runNudgeMinutes?.let { "A reminder after $it min on the phone without a break" } ?: "Off",
+                "nudge time in a row long stretch reminder minutes break",
+                onChooseNudge,
+                section = "Check-ins",
+            ),
+        )
+        add(
+            Entry(
+                focus,
+                LineIcons.CheckCircle,
+                "Was it worth it?",
+                s.worthMinutes?.let { "Asked after $it min or more in a distracting app" } ?: "Off",
+                "worth it worth regret time well spent distracting apps ask after",
+                onChooseWorth,
+                section = "Check-ins",
+            ),
+        )
+        add(
+            Entry(
+                focus,
+                LineIcons.Notifications,
+                "A note on Sunday evening",
+                "Your week, once it's over; and in insights until Monday ends",
+                "week weekly note sunday look back summary notification",
+                trailing = { ObsidianToggle(s.weeklyNote, { on -> onChange { it.copy(weeklyNote = on) } }) },
+                section = "Check-ins",
+            ),
+        )
+        add(
+            Entry(
+                focus,
+                LineIcons.Info,
+                "Suggestions in insights",
+                "One quiet suggestion at a time from your own patterns",
+                "suggestions insights nudges patterns hints recommendations",
+                trailing = { ObsidianToggle(s.insightNudges, { on -> onChange { it.copy(insightNudges = on) } }) },
+                section = "Check-ins",
+            ),
+        )
+        if (journalOn) {
+            add(
+                Entry(
+                    focus,
+                    LineIcons.Info,
+                    "Moods",
+                    moodsWords(s),
+                    "mood moods feeling feelings tag tags hungry angry lonely tired bored happy anxious how do you feel now",
+                    go(Routes.MOODS),
+                    section = "Check-ins",
+                ),
+            )
+        }
 
-        // ---------------------------------------------------------------- shortcuts, found by the search
-        val shortcuts = SettingsPlace.SHORTCUTS
-        add(Entry(shortcuts, BedtimeIcons.Grid, "Home-screen widget", "A one-tap button that starts a block", "widget home screen start block button", go(shortcuts.route), searchOnly = true))
-        add(Entry(shortcuts, Icons.Default.Star, "Quick-settings tile", "Choose which block the “refuge” tile starts", "tile quick settings start block", go(shortcuts.route), searchOnly = true))
+        // ---------------------------------------------------------------- screens & search
+        val screens = SettingsPlace.SCREENS
+        if (launcherOn) {
+            add(
+                Entry(
+                    screens,
+                    LineIcons.Home,
+                    "Everyday launcher",
+                    when {
+                        !s.homeScreen -> "Off · only during quiet sessions"
+                        isDefaultHome -> "On · refuge is your home screen"
+                        else -> "On, but not your home app yet"
+                    },
+                    "launcher home screen default home app everyday",
+                    go(Routes.LAUNCHER),
+                    section = "When to show them",
+                ),
+            )
+        }
+        if (lockOn) {
+            add(
+                Entry(
+                    screens,
+                    LineIcons.Lock,
+                    "Lock screen in sessions",
+                    "Show refuge's lock screen while a schedule or block runs",
+                    "lock screen sessions",
+                    trailing = { ObsidianToggle(style.lockScreen, onLockScreen) },
+                    section = "When to show them",
+                ),
+            )
+            add(
+                Entry(
+                    screens,
+                    LineIcons.Lock,
+                    "Lock screen outside sessions",
+                    if (s.homeScreen) "All the time, as your launcher's" else "Only when refuge is your launcher",
+                    "lock screen always launcher",
+                    trailing = { ObsidianToggle(style.lockAlways && s.homeScreen, onLockAlways, enabled = s.homeScreen) },
+                    section = "When to show them",
+                ),
+            )
+        }
+        add(
+            Entry(
+                screens,
+                LineIcons.Edit,
+                "Look",
+                if (lockOn) "Colours, sizes and fonts for home and lock screen" else "Colours, sizes and fonts",
+                "colour color theme background accent text font size top space look status bar logo mark arrow notes button lock screen",
+                go(Routes.HOME_STYLE),
+                section = "Look, widgets & gestures",
+            ),
+        )
+        add(
+            Entry(
+                screens,
+                BedtimeIcons.Grid,
+                "Widgets",
+                if (lockOn) "Choose what the home and lock screen show, and in what order" else "Choose what the home screen shows, and in what order",
+                "lock screen $WIDGET_WORDS",
+                go(Routes.STYLE_SHOWN),
+                section = "Look, widgets & gestures",
+            ),
+        )
+        add(
+            Entry(
+                screens,
+                LineIcons.Refresh,
+                "Gestures",
+                if (lockOn) "Swipes and double taps for home and lock screen" else "Swipes and double taps on the home screen",
+                "gesture gestures swipe double tap home lock blocks camera screen off",
+                go(Routes.STYLE_GESTURES),
+                section = "Look, widgets & gestures",
+            ),
+        )
+        add(
+            Entry(
+                screens,
+                Icons.Default.Star,
+                "The app list",
+                "Favourites, hidden apps, your own names, keywords, sizes",
+                "favourites favorites hidden hide apps rename names keyword icons app names size list",
+                go(Routes.APP_LIST),
+                section = if (launcherOn || lockOn) "Apps, search & notifications" else "Apps",
+            ),
+        )
+        if (launcherOn) {
+            add(
+                Entry(
+                    screens,
+                    LineIcons.Search,
+                    "Search",
+                    "What it offers, keywords, contacts, folders, the calendar",
+                    "search keyword keywords web maps contacts messaging whatsapp signal telegram alarm timer calculator settings pages files folder obsidian spotify blocks calendar events dictionary dictionaries look up definition meaning",
+                    go(Routes.SEARCH),
+                    section = "Apps, search & notifications",
+                ),
+            )
+        }
+        if (lockOn) {
+            add(
+                Entry(
+                    screens,
+                    LineIcons.Notifications,
+                    "Lock-screen notifications",
+                    if (style.lockNotifications) "From the apps and people you choose" else "Off",
+                    "notifications messages reply replies people contacts circles groups lock screen rain alert weather your week sunday note",
+                    go(Routes.STYLE_NOTIFICATIONS),
+                    section = "Apps, search & notifications",
+                ),
+            )
+        }
 
-        // ---------------------------------------------------------------- about & backup
+        // ---------------------------------------------------------------- shortcuts & backup
         val about = SettingsPlace.ABOUT
+        add(Entry(about, BedtimeIcons.Grid, "Home-screen widget", "A one-tap button that starts a block", "widget home screen start block button", go(about.route), searchOnly = true))
+        add(Entry(about, Icons.Default.Star, "Quick-settings tile", "Choose which block the “refuge” tile starts", "tile quick settings start block", go(about.route), searchOnly = true))
         val holds = "Saves your settings, history, notes, habits" + (if (s.backupJournal) ", screen time and microjournal" else " and screen time") +
             (if (backup.sealed) " in one file, sealed with your passphrase" else " in one file")
-        add(Entry(about, LineIcons.Share, "Export settings", holds, "export backup save file", onExport))
-        add(Entry(about, BedtimeIcons.Refuge, "Import settings", "Replaces everything with a saved file", "import restore backup file", onImport))
-        add(Entry(about, Icons.Default.Star, "Credits", "The people and open-source projects refuge is built on", "credits thanks struthless minimal phone clicks communicator alfred loop habits open source licence license whisper", go(Routes.CREDITS)))
-        add(Entry(about, LineIcons.Warning, "Recent problems", "Errors from the last days, to copy and send", "problems errors log crash bug", go(Routes.PROBLEMS)))
+        add(Entry(about, LineIcons.Share, "Export settings", holds, "export backup save file", onExport, section = "Backup"))
+        add(Entry(about, BedtimeIcons.Refuge, "Import settings", "Replaces everything with a saved file", "import restore backup file", onImport, section = "Backup"))
         val folder = s.backupFolder
         add(
             Entry(
@@ -851,10 +980,11 @@ private fun settingsEntries(
                 "backup automatic weekly folder save",
                 onClick = if (folder != null && !backup.writable) backup.onChooseFolder else null,
                 trailing = { ObsidianToggle(folder != null, backup.onWeekly) },
+                section = "Backup",
             ),
         )
         if (folder != null && backup.writable) {
-            add(Entry(about, LineIcons.Share, "Back up now", "Save this week's backup now", "backup now", backup.onNow))
+            add(Entry(about, LineIcons.Share, "Back up now", "Save this week's backup now", "backup now", backup.onNow, section = "Backup"))
         }
         add(
             Entry(
@@ -864,6 +994,7 @@ private fun settingsEntries(
                 if (backup.sealed) "On · backups and exports open only with it" else "Off · anyone with the file can read it",
                 "backup passphrase password encrypt seal export",
                 backup.onPassphrase,
+                section = "Backup",
             ),
         )
         add(
@@ -874,8 +1005,11 @@ private fun settingsEntries(
                 if (s.backupJournal) "Journal lines, moods and why answers are included" else "Off · they stay on this phone",
                 "backup export journal microjournal moods why include",
                 trailing = { ObsidianToggle(s.backupJournal, backup.onJournal) },
+                section = "Backup",
             ),
         )
+        add(Entry(about, Icons.Default.Star, "Credits", "The people and open-source projects refuge is built on", "credits thanks struthless minimal phone clicks communicator alfred loop habits open source licence license whisper", go(Routes.CREDITS), section = "About"))
+        add(Entry(about, LineIcons.Warning, "Recent problems", "Errors from the last days, to copy and send", "problems errors log crash bug", go(Routes.PROBLEMS), section = "About"))
     }
 }
 
@@ -1004,6 +1138,8 @@ private class Entry(
     val searchOnly: Boolean = false,
     /** On the first page: 1 the main list, 2 writing & habits, 3 at the foot. */
     val group: Int = 1,
+    /** Inside a hub page: groups rows under a muted section label when set. */
+    val section: String? = null,
 ) {
     fun matches(query: String): Boolean {
         val q = query.trim().lowercase()

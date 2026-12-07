@@ -411,6 +411,7 @@ private fun MinimalHomeScreen(
     // A keyword first ("m cafe") sends the words after it straight to one place, if that place isn't off.
     val keywords = allKeywords.filterKeys { key -> key.startsWith(Keywords.APP) || usable.any { it.key == key } }
     val keyword = Keywords.match(query, keywords)
+    val keywordReady = if (keyword == null) Keywords.ready(query, keywords) else null
     val words = keyword?.words ?: query.trim()
     // The dictionaries are read once the search opens, so the first word doesn't wait for them.
     LaunchedEffect(drawer) { if (drawer) withContext(Dispatchers.IO) { app.bedtime.data.StarDicts.all(context) } }
@@ -447,7 +448,11 @@ private fun MinimalHomeScreen(
     // An alarm or timer, settings pages (when Settings could be opened now), and notes and files by name.
     val found = buildMap {
         Calculator.evaluate(words)?.let { put(SearchOrder.CALCULATOR, listOf(DrawerResult.Calculation(Calculator.format(it)))) }
-        if (words.length >= 2) put(SearchOrder.BLOCKS, blocks.filter { it.name.contains(words, ignoreCase = true) }.map { DrawerResult.StartBlock(it) })
+        if (keywordReady?.key == SearchOrder.BLOCKS && keywordReady.dedicated) {
+            put(SearchOrder.BLOCKS, blocks.map { DrawerResult.StartBlock(it) })
+        } else if (words.length >= 2) {
+            put(SearchOrder.BLOCKS, blocks.filter { it.name.contains(words, ignoreCase = true) }.map { DrawerResult.StartBlock(it) })
+        }
         // With its keyword just the time ("a 7:30", "t 10"); without, starting "alarm" or "timer".
         val clock = ClockActions.parse(words)
         (if (keyword?.key == SearchOrder.ALARM) ClockActions.alarm(words) else clock as? app.bedtime.data.ClockAction.Alarm)
@@ -544,6 +549,10 @@ private fun MinimalHomeScreen(
             }
             is DrawerResult.Meaning -> lookingUp = result.definition.word
             is DrawerResult.Shortcut -> if (Shortcuts.start(context, result.shortcut)) closeDrawer() else Toast.makeText(context, "couldn't run that", Toast.LENGTH_SHORT).show()
+            is DrawerResult.KeywordPrompt -> {
+                val prefix = if (result.keyword.none { it.isLetterOrDigit() }) result.keyword else "${result.keyword} "
+                if (!query.trimStart().startsWith(prefix, ignoreCase = true)) query = prefix
+            }
         }
     }
     val journalEntries by repo.journal.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -576,10 +585,11 @@ private fun MinimalHomeScreen(
                     keyword,
                     found,
                     message = contactMessage,
+                    keywordReady = keywordReady,
                 ),
                 chatApps = chatApps,
                 words = words,
-                keyworded = keyword != null,
+                keyworded = keyword != null || keywordReady != null,
                 onLaunch = { pkg ->
                     AppCatalog.launch(context, pkg)
                     closeDrawer()
@@ -643,6 +653,7 @@ private fun MinimalHomeScreen(
             onCalendar = { scope.launch { week = loadCalendarWeek(context, LocalDateTime.now()) } },
             onOpenDrawer = { drawer = true },
             onOpenRefuge = { AppCatalog.launch(context, context.packageName) },
+            onOpenFocus = { runCatching { context.startActivity(app.bedtime.MainActivity.intent(context, app.bedtime.Routes.HOME)) } },
             onRefugeHold = { blocksOpen = true },
             onOpenNotes = { notesOpen = true },
             onOpenHabits = { runCatching { context.startActivity(app.bedtime.MainActivity.intent(context, app.bedtime.Routes.HABITS)) } },
@@ -901,6 +912,8 @@ internal fun MinimalHomeContent(
     onNextQuote: () -> Unit = {},
     /** Opens digital refuge, from a tap on its mark at the foot. */
     onOpenRefuge: () -> Unit = {},
+    /** Opens the focus page directly, from a tap on the inline session pill. */
+    onOpenFocus: () -> Unit = onOpenRefuge,
     /** A long press on the refuge mark: your blocks, to start one. */
     onRefugeHold: (() -> Unit)? = null,
     /** The notes button at the bottom right, where you've switched it on. */
@@ -994,8 +1007,22 @@ internal fun MinimalHomeContent(
                 noteBeside = noteBeside,
                 onHold = onWidgetHold,
                 onClockDoubleTap = { onGesture(HomeGesture.CLOCK_DOUBLE_TAP) },
+                onSessionClick = onOpenFocus,
             )
-            Spacer(Modifier.height(if (preview) 28.dp else 44.dp))
+            val hasAmbientWidgets = hours != null || quote != null || habits != null || nowPlaying != null || note != null || journal != null
+            if (hasAmbientWidgets) {
+                Spacer(Modifier.height(if (preview) 16.dp else 24.dp))
+                Box(
+                    Modifier
+                        .width(28.dp)
+                        .height(1.5.dp)
+                        .clip(CircleShape)
+                        .background(p.faint.copy(alpha = 0.28f)),
+                )
+                Spacer(Modifier.height(if (preview) 16.dp else 20.dp))
+            } else {
+                Spacer(Modifier.height(if (preview) 28.dp else 44.dp))
+            }
             LazyColumn(Modifier.weight(1f).fillMaxWidth().nestedScroll(overscroll)) {
                 items(apps, key = { it.packageName }) { app ->
                     // An app's tap reaches half the width (or its whole name), leaving the right side free

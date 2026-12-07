@@ -44,8 +44,20 @@ class UseMonthsTest {
             UseMonths.Bucket("ig", at("2026-10-01"), at("2026-10-27"), 300),
         )
         val months = UseMonths.fromBuckets(buckets, zone, excluded = setOf("launcher"), distracting = setOf("ig"), today = LocalDate.parse("2026-10-28"))
-        assertEquals(UsageMonth("2026-09", 1_000, 600, 30), months["2026-09"])
-        assertEquals(UsageMonth("2026-10", 300, 300, 28), months["2026-10"])
+        assertEquals(UsageMonth("2026-09", 1_000, 600, 30, apps = mapOf("ig" to 600L, "mail" to 400L)), months["2026-09"])
+        assertEquals(UsageMonth("2026-10", 300, 300, 28, apps = mapOf("ig" to 300L)), months["2026-10"])
+    }
+
+    @Test
+    fun appTotalsRollUpIntoMonthsAndSurviveMerge() {
+        val d1 = UseDay(LocalDate.parse("2026-09-29").toEpochDay(), all = mapOf(10 to 500L), apps = mapOf("ig" to 300L, "mail" to 200L))
+        val d2 = UseDay(LocalDate.parse("2026-09-30").toEpochDay(), all = mapOf(10 to 400L), apps = mapOf("ig" to 400L))
+        val own = UseMonths.own(emptyList(), listOf(d1, d2))
+        assertEquals(mapOf("ig" to 700L, "mail" to 200L), own["2026-09"]?.apps)
+
+        // When Android has the month without apps, refuge's own app totals carry over.
+        val merged = UseMonths.merge(mapOf("2026-09" to UsageMonth("2026-09", total = 900, days = 2)), own)
+        assertEquals(mapOf("ig" to 700L, "mail" to 200L), merged["2026-09"]?.apps)
     }
 
     @Test

@@ -373,7 +373,7 @@ internal fun NotesContent(
                     }
                 },
         ) {
-        SwipeToDelete(onDelete = { deleteWithUndo(note) }, swipeAway = true) {
+        SwipeToDelete(onDelete = { deleteWithUndo(note) }, swipeAway = true, undoMillis = 0L) {
             Box {
                 Column(
                     Modifier
@@ -1168,21 +1168,21 @@ private fun MarkdownBar(canUndo: Boolean, canRedo: Boolean, onUndo: () -> Unit, 
             BarKey("↷", "redo", icon = LineIcons.Redo, enabled = canRedo, onClick = onRedo)
         }
         KeyGroup {
+            BarKey("•", "list", icon = LineIcons.List) { onEdit { Markdown.toggleLine(it, "- ") } }
+            BarKey("☐", "to-do", icon = LineIcons.Todo) { onEdit { Markdown.toggleLine(it, "- [ ] ") } }
+        }
+        KeyGroup {
+            BarKey("→", "indent", icon = LineIcons.Indent) { onEdit { Markdown.indent(it, inward = true) } }
+            BarKey("←", "outdent", icon = LineIcons.Outdent) { onEdit { Markdown.indent(it, inward = false) } }
+        }
+        KeyGroup {
             BarKey("H", "heading: tap again for a smaller one") { onEdit { Markdown.cycleHeading(it) } }
             BarKey("B", "bold", bold = true) { onEdit { Markdown.wrap(it, "**") } }
             BarKey("I", "italic", italic = true) { onEdit { Markdown.wrap(it, "*") } }
         }
         KeyGroup {
-            BarKey("•", "list", icon = LineIcons.List) { onEdit { Markdown.toggleLine(it, "- ") } }
-            BarKey("☐", "to-do", icon = LineIcons.Todo) { onEdit { Markdown.toggleLine(it, "- [ ] ") } }
-        }
-        KeyGroup {
             BarKey("↑", "move the line up", icon = LineIcons.KeyboardArrowUp) { onEdit { Markdown.moveLine(it, up = true) } }
             BarKey("↓", "move the line down", icon = LineIcons.KeyboardArrowDown) { onEdit { Markdown.moveLine(it, up = false) } }
-        }
-        KeyGroup {
-            BarKey("→", "indent", icon = LineIcons.Indent) { onEdit { Markdown.indent(it, inward = true) } }
-            BarKey("←", "outdent", icon = LineIcons.Outdent) { onEdit { Markdown.indent(it, inward = false) } }
         }
         KeyGroup {
             BarKey("[", "bracket") { onEdit { Markdown.insert(it, "[") } }

@@ -7,6 +7,7 @@ import app.bedtime.data.HomeStyle
 
 internal val BackgroundPresets: List<Pair<String, Long>> = listOf(
     "Graphite" to 0xFF282828,
+    "Charcoal" to 0xFF1F1F1E,
     "Black" to 0xFF000000,
     "Forest" to 0xFF1D2621,
     "Night" to 0xFF1A2130,

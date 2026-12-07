@@ -38,6 +38,20 @@ class KeywordsTest {
     }
 
     @Test
+    fun aKeywordShowsUpAsSoonAsItIsTyped() {
+        // Without a space yet: ready, not dedicated (apps starting with "m" can still appear below it).
+        assertEquals(Keywords.Ready("maps:g", "m", dedicated = false), Keywords.ready("m", keywords))
+        // With a trailing space, or for a symbol keyword: dedicated mode right away.
+        assertEquals(Keywords.Ready("maps:g", "m", dedicated = true), Keywords.ready("m ", keywords))
+        assertEquals(Keywords.Ready("wikipedia:org.wikipedia", "wp", dedicated = false), Keywords.ready("wp", keywords))
+        assertEquals(Keywords.Ready("wikipedia:org.wikipedia", "wp", dedicated = true), Keywords.ready("wp ", keywords))
+        assertEquals(Keywords.Ready(SearchOrder.CONTACTS, "@", dedicated = true), Keywords.ready("@", keywords))
+        // Partial words and app keywords don't trigger ready.
+        assertNull(Keywords.ready("map", keywords))
+        assertNull(Keywords.ready("sp", keywords))
+    }
+
+    @Test
     fun suggestedOnesDontClash() {
         val choices = listOf(SearchChoice("web:c", true), SearchChoice("maps:g", false), SearchChoice("lookup:d", false))
         val d = Keywords.defaults(choices, listOf(NoteTarget("scratchpad", "x"), NoteTarget("movies list", "y"), NoteTarget("music", "z")))

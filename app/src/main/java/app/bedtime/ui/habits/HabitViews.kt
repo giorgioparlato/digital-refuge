@@ -79,10 +79,8 @@ fun HabitsWidget(
     /** A long press on a line: the widget's own sheet; without one, it opens the habit as a tap does. */
     onHold: (() -> Unit)? = null,
 ) {
-    // With any count among them, every line keeps room for its figure, so all the days line up.
-    val counts = habits.any { it.kind == HabitKind.COUNT }
     Column(modifier.fillMaxWidth()) {
-        habits.forEach { habit -> HabitLine(habit, marks[habit.id].orEmpty(), today, text, faint, habit.tint(accent), { onTap(habit) }, { onOpen(habit) }, onHold, counts) }
+        habits.forEach { habit -> HabitLine(habit, marks[habit.id].orEmpty(), today, text, faint, habit.tint(accent), { onTap(habit) }, { onOpen(habit) }, onHold) }
     }
 }
 
@@ -125,7 +123,7 @@ fun HabitsDots(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun HabitLine(habit: Habit, marks: Map<Long, Int>, today: Long, text: Color, faint: Color, accent: Color, onTap: () -> Unit, onOpen: () -> Unit, onHold: (() -> Unit)?, roomForCount: Boolean) {
+private fun HabitLine(habit: Habit, marks: Map<Long, Int>, today: Long, text: Color, faint: Color, accent: Color, onTap: () -> Unit, onOpen: () -> Unit, onHold: (() -> Unit)?) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -134,7 +132,17 @@ private fun HabitLine(habit: Habit, marks: Map<Long, Int>, today: Long, text: Co
             .padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(habit.name, style = MaterialTheme.typography.bodyMedium, color = faint, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        val label = if (habit.kind == HabitKind.COUNT) {
+            androidx.compose.ui.text.buildAnnotatedString {
+                append(habit.name)
+                pushStyle(androidx.compose.ui.text.SpanStyle(color = faint.copy(alpha = 0.72f), fontFeatureSettings = "tnum"))
+                append(" · ${marks[today] ?: 0}/${habit.target}")
+                pop()
+            }
+        } else {
+            androidx.compose.ui.text.AnnotatedString(habit.name)
+        }
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = faint, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(end = 8.dp))
         ((today - 6)..today).forEach { day ->
             val isToday = day == today
             Box(
@@ -144,11 +152,6 @@ private fun HabitLine(habit: Habit, marks: Map<Long, Int>, today: Long, text: Co
                     .then(if (isToday) Modifier.clickable(onClickLabel = "mark ${habit.name} today", onClick = onTap) else Modifier),
                 contentAlignment = Alignment.Center,
             ) { HabitDot(Habits.day(habit, marks, day), isToday, text, accent, 11) }
-        }
-        if (habit.kind == HabitKind.COUNT) {
-            Text("${marks[today] ?: 0}/${habit.target}", style = MaterialTheme.typography.labelSmall, color = faint, maxLines = 1, modifier = Modifier.padding(start = 4.dp).width(34.dp))
-        } else if (roomForCount) {
-            Spacer(Modifier.padding(start = 4.dp).width(34.dp))
         }
     }
 }

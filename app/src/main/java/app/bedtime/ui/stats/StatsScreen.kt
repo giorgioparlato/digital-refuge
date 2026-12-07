@@ -99,7 +99,12 @@ import kotlin.math.ceil
  * Insights: your phone use, how your sessions held, and your habits. As a tab it has no way back; opened
  * from elsewhere (the hour dots' report, a widget) it has one. [initialSection]: 0 phone, 1 sessions, 2 habits.
  */
-fun StatsScreen(onBack: (() -> Unit)?, initialSection: Int = 0, onOpen: (String) -> Unit = {}) {
+fun StatsScreen(
+    onBack: (() -> Unit)?,
+    initialSection: Int = 0,
+    onOpen: (String) -> Unit = {},
+    onNudgeAction: (app.bedtime.engine.NudgeAction) -> Unit = {},
+) {
     val context = LocalContext.current
     val repo = remember { Repository.get(context) }
     val scope = rememberCoroutineScope()
@@ -108,6 +113,7 @@ fun StatsScreen(onBack: (() -> Unit)?, initialSection: Int = 0, onOpen: (String)
     val usage by repo.usage.collectAsStateWithLifecycle(initialValue = emptyList())
     val journal by repo.journal.collectAsStateWithLifecycle(initialValue = emptyList())
     val schedules by repo.schedules.collectAsStateWithLifecycle(initialValue = emptyList())
+    val worth by repo.worth.collectAsStateWithLifecycle(initialValue = emptyList())
     // The last week app by app, as Android keeps it, for the apps used inside sessions.
     val sessionEvents by produceState(emptyList<app.bedtime.data.UseEvent>()) {
         value = withContext(Dispatchers.IO) { UsageReader.events(context, System.currentTimeMillis() - 8 * 86_400_000L, System.currentTimeMillis()) }
@@ -122,7 +128,16 @@ fun StatsScreen(onBack: (() -> Unit)?, initialSection: Int = 0, onOpen: (String)
     var editingHabit by remember { mutableStateOf<Habit?>(null) }
     // Nine weeks: a week against the four before it, and the last eight weeks.
     val use = rememberUseDays(63, live = false)
-    val packages = use.days.values.flatMap { it.apps.keys }.toSet()
+    val months = app.bedtime.ui.components.rememberUseMonths()
+    val packages = remember(use.days, months, worth, journal) {
+        (
+            use.days.values.flatMap { it.apps.keys } +
+                use.days.values.flatMap { d -> d.hourApps.values.flatMap { it.keys } } +
+                months.values.flatMap { it.apps.keys } +
+                worth.mapNotNull { it.app } +
+                journal.flatMap { it.moods }.mapNotNull { it.from }
+            ).toSet()
+    }
     val labels by produceState(emptyMap<String, String>(), packages) {
         value = withContext(Dispatchers.IO) { packages.associateWith { AppCatalog.label(context, it) } }
     }
@@ -132,9 +147,41 @@ fun StatsScreen(onBack: (() -> Unit)?, initialSection: Int = 0, onOpen: (String)
     val lookBack = settings?.takeIf { s -> LookBacks.fresh(now) && s.lookBackPutAway != weekStart.toEpochDay() }?.let { s ->
         LookBacks.of(weekStart, history, use.days, s.distractingApps, habits, habitMarks, zone)
     }
+    val todayEpoch = HourlyUse.today(zone)
+    val is24h = app.bedtime.ui.is24Hour(context)
+    val moodMarks = remember(journal) { journal.flatMap { it.moods } }
+    val nudge = remember(settings, use.days, worth, history, usage, schedules, moodMarks, labels, todayEpoch, is24h) {
+        settings?.let { s ->
+            app.bedtime.engine.InsightNudges.pick(
+                app.bedtime.engine.NudgeInputs(
+                    today = todayEpoch,
+                    zone = zone,
+                    days = use.days,
+                    worth = worth,
+                    history = history,
+                    usage = usage,
+                    limits = s.limits,
+                    schedules = schedules,
+                    distractingApps = s.distractingApps,
+                    moodMarks = moodMarks,
+                    journalEnabled = s.journalOn && app.bedtime.data.Features.isOn(s, app.bedtime.data.RefugeFeature.JOURNAL),
+                    moodsEnabled = s.moodsOn && s.insightsMoods,
+                    enabled = s.insightNudges,
+                    dismissed = s.dismissedNudges,
+                    quietDay = s.nudgeQuietDay,
+                    is24Hour = is24h,
+                    label = { pkg -> labels[pkg] ?: pkg },
+                ),
+            )
+        }
+    }
     StatsContent(
         lookBack = lookBack,
         onPutAwayLookBack = { scope.launch { repo.updateSettings { it.copy(lookBackPutAway = weekStart.toEpochDay()) } } },
+        nudge = nudge,
+        onNudgeAct = { onNudgeAction(it.action) },
+        onNudgeDismiss = { key -> scope.launch { repo.updateSettings { app.bedtime.engine.InsightNudges.dismiss(it, key, todayEpoch) } } },
+        onNudgeTurnOff = { scope.launch { repo.updateSettings { it.copy(insightNudges = false) } } },
         history = history,
         limits = settings?.limits.orEmpty(),
         usage = usage,
@@ -142,7 +189,7 @@ fun StatsScreen(onBack: (() -> Unit)?, initialSection: Int = 0, onOpen: (String)
         zone = zone,
         onBack = onBack,
         use = use,
-        months = app.bedtime.ui.components.rememberUseMonths(),
+        months = months,
         rule = settings?.let { HourlyUse.rule(it) } ?: HourRule(5),
         labels = labels,
         onAllowAccess = { runCatching { context.startActivity(UsageReader.accessIntent(context)) } },
@@ -172,12 +219,12 @@ fun StatsScreen(onBack: (() -> Unit)?, initialSection: Int = 0, onOpen: (String)
             }
         },
         onOpen = onOpen,
-        moods = settings?.takeIf { it.moodsOn && it.insightsMoods }?.let { s ->
+        moods = settings?.takeIf { it.moodsOn && it.insightsMoods && app.bedtime.data.Features.isOn(it, app.bedtime.data.RefugeFeature.JOURNAL) }?.let { s ->
             {
                 MoodStats(journal, app.bedtime.data.Why.moods(s), java.time.LocalDate.now(), onDay = { day -> onOpen(app.bedtime.Routes.journalDay(day.toEpochDay())) }, onMoods = { onOpen(app.bedtime.Routes.MOODS) }, days = use.days, habits = habits, habitMarks = habitMarks, toneOf = { app.bedtime.data.Why.toneOf(s, it) })
             }
         },
-        habits = if (settings?.insightsHabits == false) null else ({
+        habits = if (settings?.insightsHabits == false || (settings != null && !app.bedtime.data.Features.isOn(settings!!, app.bedtime.data.RefugeFeature.HABITS))) null else ({
             HabitsBody(
                 habits, habitMarks, HourlyUse.today(), editingHabit, { editingHabit = it },
                 onMark = { habit, day, value -> scope.launch { repo.markHabit(habit.id, day, value) } },
@@ -254,6 +301,11 @@ internal fun StatsContent(
     /** The week looked back on, above the rest while it's fresh; [onPutAwayLookBack] puts it away until the next. */
     lookBack: LookBack? = null,
     onPutAwayLookBack: () -> Unit = {},
+    /** One calm relative-ranked suggestion, hidden whenever [lookBack] is shown. */
+    nudge: app.bedtime.engine.InsightNudge? = null,
+    onNudgeAct: (app.bedtime.engine.InsightNudge) -> Unit = {},
+    onNudgeDismiss: (String) -> Unit = {},
+    onNudgeTurnOff: () -> Unit = {},
 ) {
     val c = Obsidian.colors
     val week = Stats.week(history, now)
@@ -296,6 +348,16 @@ internal fun StatsContent(
             if (section != 2 || habits == null) lookBack?.let { LookBackCard(it, { pkg -> labels[pkg] ?: pkg }, onPutAway = onPutAwayLookBack) }
             if (sections.size > 1) {
                 SegmentedChoice(options = sections, selected = sections.indexOf(shown), onSelect = { picked = sections[it] })
+            }
+            if (lookBack == null && section != 2) {
+                nudge?.let { n ->
+                    InsightNudgeCard(
+                        nudge = n,
+                        onAct = { onNudgeAct(n) },
+                        onDismiss = { onNudgeDismiss(n.key) },
+                        onTurnOff = onNudgeTurnOff,
+                    )
+                }
             }
             if (section == 2 && habits != null) {
                 habits()

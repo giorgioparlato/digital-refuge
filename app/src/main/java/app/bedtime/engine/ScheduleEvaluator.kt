@@ -85,21 +85,68 @@ object ScheduleEvaluator {
             val override = runtime.overrides[schedule.id]
             override?.pausedUntil?.let { boundaries += it }
             for (occurrence in candidates) {
-                boundaries += occurrence.start
-                boundaries += occurrence.end
-                if (now >= occurrence.start && now < occurrence.end && !isSuppressed(override, occurrence, now)) {
-                    active += occurrence
+                val effective = if (schedule.kind == ScheduleKind.RECURRING) adjusted(occurrence, override) ?: continue else occurrence
+                boundaries += effective.start
+                boundaries += effective.end
+                if (now >= effective.start && now < effective.end && !isSuppressed(override, effective, now)) {
+                    active += effective
                 }
             }
         }
         return ActiveState(active, boundaries.filter { it > now }.minOrNull())
     }
 
-    /** Next time [schedule] starts after [now], for display. Blocks never start by themselves. */
-    fun nextStart(schedule: Schedule, now: Long, zone: ZoneId): Long? {
+    /**
+     * Next time [schedule] starts after [now], taking any planned skip or shift in [override] into
+     * account. Blocks never start by themselves.
+     */
+    fun nextStart(schedule: Schedule, now: Long, zone: ZoneId, override: ScheduleOverride? = null): Long? {
         if (!schedule.enabled || schedule.isBlock) return null
         val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-        return occurrences(schedule, today, 8, zone).map { it.start }.firstOrNull { it > now }
+        return occurrences(schedule, today.minusDays(1), 9, zone)
+            .mapNotNull { adjusted(it, override) }
+            .map { it.start }
+            .firstOrNull { it > now }
+    }
+
+    /**
+     * The next regular (unadjusted) occurrence of [schedule] that can still be skipped or shifted:
+     * if [override] already targets a still-upcoming (or currently skipped) occurrence, that one;
+     * otherwise the next occurrence whose regular start is after [now].
+     */
+    fun targetOccurrence(schedule: Schedule, now: Long, zone: ZoneId, override: ScheduleOverride? = null): Occurrence? {
+        if (!schedule.enabled || schedule.isBlock) return null
+        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        val list = occurrences(schedule, today.minusDays(1), 9, zone)
+        if (override != null) {
+            override.skippedOccurrenceStart?.let { target ->
+                list.firstOrNull { it.start == target && it.end > now }?.let { return it }
+            }
+            override.shiftedOccurrenceStart?.takeIf { override.shiftMinutes != 0 }?.let { target ->
+                list.firstOrNull { it.start == target }?.let { occ ->
+                    val shifted = adjusted(occ, override)
+                    if (shifted != null && shifted.start > now) return occ
+                }
+            }
+        }
+        return list.firstOrNull { it.start > now }
+    }
+
+    /**
+     * [occurrence] after any planned skip or shift in [override]; null if this occurrence is skipped.
+     * Shifting later keeps the regular end time unless the new start reaches or passes it, in which
+     * case the whole window moves by the same offset so the session keeps its duration.
+     */
+    internal fun adjusted(occurrence: Occurrence, override: ScheduleOverride?): Occurrence? {
+        if (override == null) return occurrence
+        if (override.skippedOccurrenceStart == occurrence.start) return null
+        if (override.shiftedOccurrenceStart == occurrence.start && override.shiftMinutes != 0) {
+            val delta = override.shiftMinutes * 60_000L
+            val newStart = occurrence.start + delta
+            val newEnd = if (newStart < occurrence.end) occurrence.end else occurrence.end + delta
+            return occurrence.copy(start = newStart, end = newEnd)
+        }
+        return occurrence
     }
 
     fun occurrences(schedule: Schedule, from: LocalDate, count: Int, zone: ZoneId): List<Occurrence> =

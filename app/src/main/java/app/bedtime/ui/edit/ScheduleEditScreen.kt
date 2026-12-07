@@ -72,13 +72,23 @@ import app.bedtime.data.Strictness
 import app.bedtime.data.EditWindow
 import app.bedtime.engine.EditWindows
 import app.bedtime.data.Repository
+import app.bedtime.data.RuntimeState
 import app.bedtime.data.Schedule
+import app.bedtime.data.ScheduleOverride
 import app.bedtime.data.Templates
 import app.bedtime.data.UnlockMode
 import app.bedtime.engine.Engine
+import app.bedtime.engine.ScheduleEvaluator
 import app.bedtime.service.DndController
 import app.bedtime.service.GreyscaleController
+import app.bedtime.service.SessionAlarms
 import app.bedtime.service.SystemApps
+import app.bedtime.ui.formatRelative
+import app.bedtime.ui.schedules.formatShift
+import app.bedtime.ui.components.SectionCard
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import java.time.ZoneId
 import app.bedtime.ui.apps.AppPickerScreen
 import app.bedtime.ui.apps.PickerMode
 import app.bedtime.ui.components.AppIconStack
@@ -182,6 +192,7 @@ fun ScheduleEditScreen(
     onSetup: () -> Unit,
     onHowItWorks: () -> Unit = {},
     onDuplicated: (String) -> Unit = {},
+    initialDraft: Schedule? = null,
 ) {
     val context = LocalContext.current
     val c = Obsidian.colors
@@ -189,13 +200,15 @@ fun ScheduleEditScreen(
     val scope = rememberCoroutineScope()
     val appSettings by repo.settings.collectAsStateWithLifecycle(initialValue = null)
     val state by Engine.state(context).collectAsStateWithLifecycle()
+    val runtime by repo.runtime.collectAsStateWithLifecycle(initialValue = RuntimeState())
     val history by repo.history.collectAsStateWithLifecycle(initialValue = emptyList())
     val essentials = remember { SystemApps.essentials(context) }
 
     var original by rememberSaveable(stateSaver = ScheduleSaver) {
         mutableStateOf(
             (
-                template?.let { key -> Templates.instantiate(key, { AppCatalog.isLaunchable(context, it) }, essentials) }
+                initialDraft?.copy(allowedApps = initialDraft.allowedApps.ifEmpty { essentials })
+                    ?: template?.let { key -> Templates.instantiate(key, { AppCatalog.isLaunchable(context, it) }, essentials) }
                     ?: Schedule(name = "", allowedApps = essentials)
                 ).settled(),
         )
@@ -399,6 +412,31 @@ fun ScheduleEditScreen(
         readOnly = readOnly,
         lockedUntil = lockedUntil,
         shutWindow = shutWindow,
+        override = scheduleId?.let { runtime.overrides[it] },
+        onPlanSkip = { occStart ->
+            scheduleId?.let { id ->
+                scope.launch {
+                    repo.planSkip(id, occStart)
+                    SessionAlarms.schedule(context)
+                }
+            }
+        },
+        onPlanShift = { occStart, minutes ->
+            scheduleId?.let { id ->
+                scope.launch {
+                    repo.planShift(id, occStart, minutes)
+                    SessionAlarms.schedule(context)
+                }
+            }
+        },
+        onClearPlan = {
+            scheduleId?.let { id ->
+                scope.launch {
+                    repo.clearPlan(id)
+                    SessionAlarms.schedule(context)
+                }
+            }
+        },
         newPassword = newPassword,
         onNewPasswordChange = { newPassword = it },
         greyscaleAvailable = greyscaleAvailable,
@@ -522,6 +560,11 @@ internal fun ScheduleEditContent(
     circles: List<app.bedtime.data.Circle> = emptyList(),
     /** Pre-filled as allowed apps when minimal mode is switched on with none chosen yet. */
     essentials: Set<String> = emptySet(),
+    /** Planned one-off skip or shift on the next occurrence of this recurring schedule. */
+    override: ScheduleOverride? = null,
+    onPlanSkip: (Long) -> Unit = {},
+    onPlanShift: (Long, Int) -> Unit = { _, _ -> },
+    onClearPlan: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val c = Obsidian.colors
@@ -634,6 +677,41 @@ internal fun ScheduleEditContent(
                         body = error,
                         modifier = Modifier.padding(top = 14.dp),
                     )
+                }
+                if (!isNew && !isBlock && draft.enabled && editable) {
+                    val now = System.currentTimeMillis()
+                    val zone = ZoneId.systemDefault()
+                    val target = remember(draft, now / 60_000L, override) {
+                        ScheduleEvaluator.targetOccurrence(draft, now, zone, override)
+                    }
+                    if (target != null) {
+                        val skipping = override?.skippedOccurrenceStart == target.start
+                        val shiftMinutes = if (override?.shiftedOccurrenceStart == target.start) override.shiftMinutes else 0
+                        val subtitle = when {
+                            skipping -> "skipping ${formatRelative(context, target.start)} · resumes as usual after"
+                            shiftMinutes != 0 -> {
+                                val adjusted = ScheduleEvaluator.adjusted(target, override)
+                                val at = adjusted?.let { formatRelative(context, it.start) } ?: formatRelative(context, target.start)
+                                "starts $at (${formatShift(shiftMinutes)}) · usual times after"
+                            }
+                            else -> "next: ${formatRelative(context, target.start)} · change once without editing the schedule"
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        SectionCard(title = "Just next time", subtitle = subtitle) {
+                            @OptIn(ExperimentalLayoutApi::class)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                QuickChip("Usual", selected = !skipping && shiftMinutes == 0) { onClearPlan() }
+                                QuickChip("−30 min", selected = !skipping && shiftMinutes == -30) { onPlanShift(target.start, -30) }
+                                QuickChip("+30 min", selected = !skipping && shiftMinutes == 30) { onPlanShift(target.start, 30) }
+                                QuickChip("+1 h", selected = !skipping && shiftMinutes == 60) { onPlanShift(target.start, 60) }
+                                QuickChip("+2 h", selected = !skipping && shiftMinutes == 120) { onPlanShift(target.start, 120) }
+                                QuickChip("Skip once", selected = skipping) { onPlanSkip(target.start) }
+                            }
+                        }
+                    }
                 }
                 Spacer(Modifier.height(10.dp))
 

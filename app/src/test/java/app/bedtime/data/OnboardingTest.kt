@@ -58,4 +58,10 @@ class OnboardingTest {
         assertEquals((1..7).toSet(), kept.days)
         assertEquals(gentle.unlock, kept.unlock)
     }
+
+    @Test
+    fun firstRunStaysShortWhileFullWalkthroughKeepsEveryStep() {
+        assertEquals(listOf(SetupStep.APPS, SetupStep.BEDTIME, SetupStep.PERMISSION, SetupStep.DONE), SetupStep.FIRST_RUN)
+        assertEquals(SetupStep.entries, SetupStep.FULL)
+    }
 }

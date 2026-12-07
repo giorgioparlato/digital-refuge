@@ -33,10 +33,27 @@ object UnlockManager {
      */
     fun applied(runtime: RuntimeState, occurrence: Occurrence, minutes: Int?, now: Long): RuntimeState {
         val schedule = occurrence.schedule
+        val current = runtime.overrides[schedule.id]
         return when {
-            minutes != null -> runtime.copy(overrides = runtime.overrides + (schedule.id to ScheduleOverride(pausedUntil = now + minutes * 60_000L)))
+            minutes != null -> runtime.copy(
+                overrides = runtime.overrides + (
+                    schedule.id to ScheduleOverride(
+                        pausedUntil = now + minutes * 60_000L,
+                        shiftedOccurrenceStart = current?.shiftedOccurrenceStart,
+                        shiftMinutes = current?.shiftMinutes ?: 0,
+                    )
+                ),
+            )
             schedule.isBlock -> runtime.copy(activeRuns = runtime.activeRuns - schedule.id)
-            else -> runtime.copy(overrides = runtime.overrides + (schedule.id to ScheduleOverride(endedOccurrenceStart = occurrence.start)))
+            else -> runtime.copy(
+                overrides = runtime.overrides + (
+                    schedule.id to ScheduleOverride(
+                        endedOccurrenceStart = occurrence.start,
+                        shiftedOccurrenceStart = current?.shiftedOccurrenceStart,
+                        shiftMinutes = current?.shiftMinutes ?: 0,
+                    )
+                ),
+            )
         }
     }
 }

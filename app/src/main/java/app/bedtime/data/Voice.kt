@@ -70,8 +70,9 @@ object Voice {
     fun recordings(text: String): List<Pair<String, String>> =
         text.lines().mapNotNull { RECORDING.matchEntire(it.trim()) }.map { m -> "${m.groupValues[1]} · ${m.groupValues[2]}" to m.groupValues[3] }
 
-    /** Whether voice notes can be recorded, so their buttons show: switched on, with a folder and a model chosen. */
-    fun ready(settings: AppSettings): Boolean = settings.voiceOn && settings.voiceFolder != null && settings.voiceModel != null
+    /** Whether voice notes can be recorded, so their buttons show: feature on, switched on, with a folder and a model chosen. */
+    fun ready(settings: AppSettings): Boolean =
+        Features.isOn(settings, RefugeFeature.VOICE) && settings.voiceOn && settings.voiceFolder != null && settings.voiceModel != null
 
     /**
      * [text], open to write in, with a recording's [line] come in: at the foot, or just above the

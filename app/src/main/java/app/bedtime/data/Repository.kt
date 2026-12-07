@@ -301,6 +301,52 @@ class Repository private constructor(context: Context) {
     suspend fun updateRuntime(transform: (RuntimeState) -> RuntimeState) =
         update(RUNTIME, RuntimeState.serializer(), RuntimeState(), transform)
 
+    /** Skips one upcoming occurrence of [scheduleId], identified by its regular [occurrenceStart]. */
+    suspend fun planSkip(scheduleId: String, occurrenceStart: Long) = updateRuntime { state ->
+        val base = state.overrides[scheduleId] ?: ScheduleOverride()
+        state.copy(
+            overrides = state.overrides + (
+                scheduleId to base.copy(
+                    skippedOccurrenceStart = occurrenceStart,
+                    shiftedOccurrenceStart = null,
+                    shiftMinutes = 0,
+                )
+            ),
+        )
+    }
+
+    /** Shifts one upcoming occurrence of [scheduleId] by [shiftMinutes]; 0 returns it to usual. */
+    suspend fun planShift(scheduleId: String, occurrenceStart: Long, shiftMinutes: Int) {
+        if (shiftMinutes == 0) {
+            clearPlan(scheduleId)
+            return
+        }
+        updateRuntime { state ->
+            val base = state.overrides[scheduleId] ?: ScheduleOverride()
+            state.copy(
+                overrides = state.overrides + (
+                    scheduleId to base.copy(
+                        skippedOccurrenceStart = null,
+                        shiftedOccurrenceStart = occurrenceStart,
+                        shiftMinutes = shiftMinutes,
+                    )
+                ),
+            )
+        }
+    }
+
+    /** Removes any planned one-off skip or shift on [scheduleId], keeping unlock state intact. */
+    suspend fun clearPlan(scheduleId: String) = updateRuntime { state ->
+        val base = state.overrides[scheduleId] ?: return@updateRuntime state
+        val cleaned = base.copy(skippedOccurrenceStart = null, shiftedOccurrenceStart = null, shiftMinutes = 0)
+        val overrides = if (cleaned.endedOccurrenceStart == null && cleaned.pausedUntil == null) {
+            state.overrides - scheduleId
+        } else {
+            state.overrides + (scheduleId to cleaned)
+        }
+        state.copy(overrides = overrides)
+    }
+
     /** Hides one event from the event widget until it ends ([end]); the ones already over are forgotten. */
     suspend fun hideEvent(key: String, end: Long, now: Long = System.currentTimeMillis()) =
         updateRuntime { it.copy(hiddenEvents = it.hiddenEvents.filterValues { over -> over > now } + (key to end)) }

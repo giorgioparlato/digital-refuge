@@ -77,6 +77,7 @@ import app.bedtime.data.Repository
 import app.bedtime.data.RuntimeState
 import app.bedtime.data.Schedule
 import app.bedtime.data.SessionLog
+import app.bedtime.data.Templates
 import app.bedtime.engine.ActiveState
 import app.bedtime.engine.Engine
 import app.bedtime.engine.Occurrence
@@ -259,7 +260,16 @@ internal fun HomeContent(
     val minuteOfDay = Instant.ofEpochMilli(ui.now).atZone(ZoneId.systemDefault()).toLocalTime().let { it.hour * 60 + it.minute }
     // Limits after blocks: what's left of today is what you look at; schedules, set up once, come last.
     val limitsSection: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
-        item(key = "limits-heading") { FoldHeading("limits · today", limits.size, "limits" in folded, Modifier.padding(top = 12.dp)) { onFold("limits", it) } }
+        item(key = "limits-heading") {
+            FoldHeading(
+                "limits · today",
+                limits.size,
+                "limits" in folded,
+                Modifier.padding(top = 12.dp),
+                action = "+ limit",
+                onAction = onCreateLimit,
+            ) { onFold("limits", it) }
+        }
         if ("limits" in folded) Unit else if (limits.isEmpty()) {
             item(key = "no-limits") {
                 Text(
@@ -276,14 +286,6 @@ internal fun HomeContent(
                 Box(Modifier.padding(horizontal = PageGutter).padding(bottom = 8.dp)) {
                     app.bedtime.ui.limits.LimitCard(limits[index], today, today.day, onClick = { onEditLimit(limits[index].id) })
                 }
-            }
-            item(key = "add-limit") {
-                Text(
-                    "+ add a limit",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = c.accentText,
-                    modifier = Modifier.padding(horizontal = PageGutter).clip(RoundedCornerShape(8.dp)).clickable(onClick = onCreateLimit).padding(vertical = 6.dp),
-                )
             }
         }
     }
@@ -311,7 +313,15 @@ internal fun HomeContent(
                 limitsSection()
             } else {
                 // Blocks first, all of them: starting one is what you come here for most.
-                item(key = "blocks-heading") { FoldHeading("blocks", blocks.size, "blocks" in folded) { onFold("blocks", it) } }
+                item(key = "blocks-heading") {
+                    FoldHeading(
+                        "blocks",
+                        blocks.size,
+                        "blocks" in folded,
+                        action = "+ block",
+                        onAction = { onTemplate(Templates.SCRATCH_BLOCK) },
+                    ) { onFold("blocks", it) }
+                }
                 if ("blocks" !in folded) item(key = "blocks") {
                     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
                     val shape = RoundedCornerShape(CardRadius)
@@ -341,7 +351,16 @@ internal fun HomeContent(
                     }
                 }
                 limitsSection()
-                item(key = "schedules-heading") { FoldHeading("schedules", schedulesOnly.size, "schedules" in folded, Modifier.padding(top = 12.dp)) { onFold("schedules", it) } }
+                item(key = "schedules-heading") {
+                    FoldHeading(
+                        "schedules",
+                        schedulesOnly.size,
+                        "schedules" in folded,
+                        Modifier.padding(top = 12.dp),
+                        action = "+ schedule",
+                        onAction = { onTemplate(Templates.SCRATCH_SCHEDULE) },
+                    ) { onFold("schedules", it) }
+                }
                 if ("schedules" in folded) Unit else if (schedulesOnly.isEmpty()) {
                     item(key = "no-schedules") {
                         Text(
@@ -354,8 +373,19 @@ internal fun HomeContent(
                     }
                 }
                 if ("schedules" !in folded) items(schedulesOnly.size, key = { schedulesOnly[it].id }) { index ->
+                    val schedule = schedulesOnly[index]
                     Box(Modifier.padding(horizontal = PageGutter).padding(bottom = 8.dp)) {
-                        ScheduleItem(schedulesOnly[index], ui.active, ui.history, ui.now, minuteOfDay, onEdit, onToggle, onDelete)
+                        ScheduleItem(
+                            schedule,
+                            ui.active,
+                            ui.history,
+                            ui.now,
+                            minuteOfDay,
+                            onEdit,
+                            onToggle,
+                            onDelete,
+                            override = ui.runtime.overrides[schedule.id],
+                        )
                     }
                 }
             }
@@ -375,25 +405,52 @@ internal fun HomeContent(
     }
 }
 
-/** A section's name, a tap folding it to that and its count, or opening it again. */
+/** A section's name, a tap folding it to that and its count, or opening it again, with an optional quiet "+ …" action on the right. */
 @Composable
-private fun FoldHeading(title: String, count: Int, folded: Boolean, modifier: Modifier = Modifier, onFold: (Boolean) -> Unit) {
+private fun FoldHeading(
+    title: String,
+    count: Int,
+    folded: Boolean,
+    modifier: Modifier = Modifier,
+    action: String? = null,
+    onAction: (() -> Unit)? = null,
+    onFold: (Boolean) -> Unit,
+) {
     val c = Obsidian.colors
     Row(
         modifier
-            .padding(horizontal = PageGutter - 4.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(onClickLabel = if (folded) "open $title" else "fold $title") { onFold(!folded) }
-            .padding(horizontal = 4.dp),
+            .fillMaxWidth()
+            .padding(horizontal = PageGutter - 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SectionLabel(if (folded) "$title · $count" else title)
-        Icon(
-            if (folded) LineIcons.KeyboardArrowRight else LineIcons.KeyboardArrowDown,
-            contentDescription = null,
-            tint = c.accentText,
-            modifier = Modifier.padding(start = 4.dp, top = 12.dp).size(18.dp),
-        )
+        Row(
+            Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(onClickLabel = if (folded) "open $title" else "fold $title") { onFold(!folded) }
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SectionLabel(if (folded) "$title · $count" else title)
+            Icon(
+                if (folded) LineIcons.KeyboardArrowRight else LineIcons.KeyboardArrowDown,
+                contentDescription = null,
+                tint = c.accentText,
+                modifier = Modifier.padding(start = 4.dp, top = 12.dp).size(18.dp),
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        if (action != null && onAction != null) {
+            Text(
+                action,
+                style = MaterialTheme.typography.labelLarge,
+                color = c.accentText,
+                modifier = Modifier
+                    .padding(top = 12.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onAction)
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+            )
+        }
     }
 }
 
@@ -507,7 +564,7 @@ private fun HomeHeader(
                     .mapNotNull { s -> ui.runtime.overrides[s.id]?.pausedUntil?.takeIf { it > ui.now }?.let { s to it } }
                     .minByOrNull { it.second }
                 val next = ui.schedules
-                    .mapNotNull { s -> ScheduleEvaluator.nextStart(s, ui.now, ZoneId.systemDefault())?.let { s to it } }
+                    .mapNotNull { s -> ScheduleEvaluator.nextStart(s, ui.now, ZoneId.systemDefault(), ui.runtime.overrides[s.id])?.let { s to it } }
                     .minByOrNull { it.second }
                 val (title, body) = when {
                     paused != null -> "taking a break" to
@@ -552,7 +609,7 @@ private fun BlockRow(
         Modifier.fillMaxWidth()
             .background(if (running != null) c.accent.copy(alpha = 0.12f) else c.bgSecondary)
             .clickable(onClickLabel = "Edit ${block.name}", onClick = onEdit)
-            .padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(ScheduleIcons.of(block.icon), contentDescription = null, tint = c.accent, modifier = Modifier.size(18.dp))

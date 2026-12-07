@@ -87,11 +87,12 @@ import kotlinx.coroutines.withContext
 
 /**
  * Setting refuge up for yourself, the first time or again: a step a screen, each saved as you go on
- * (so leaving half way keeps what was done), the optional ones left with "not now", and a summary. [onDone] gets the
- * pages to open after, in order, as asked for: the tour, then the everyday launcher's.
+ * (so leaving half way keeps what was done), the optional ones left with "not now", and a summary.
+ * First launch runs [SetupStep.FIRST_RUN] so you reach the app quickly; [full] walks through every step.
+ * [onDone] gets the pages to open after, in order, as asked for: the tour, then the everyday launcher's.
  */
 @Composable
-fun SetupFlow(onDone: (List<String>) -> Unit) {
+fun SetupFlow(onDone: (List<String>) -> Unit, full: Boolean = false) {
     val context = LocalContext.current
     val repo = remember { Repository.get(context) }
     val scope = rememberCoroutineScope()
@@ -115,7 +116,7 @@ fun SetupFlow(onDone: (List<String>) -> Unit) {
     val list = apps ?: return
     val scheduleList = schedules ?: return
 
-    val steps = SetupStep.entries
+    val steps = if (full) SetupStep.FULL else SetupStep.FIRST_RUN
     var at by rememberSaveable { mutableIntStateOf(0) }
     val step = steps[at.coerceAtMost(steps.lastIndex)]
     // The steps left for now: nothing of theirs is saved.
@@ -223,19 +224,28 @@ fun SetupFlow(onDone: (List<String>) -> Unit) {
                     SetupStep.HOME -> Home(launcher) { launcher = it }
                     SetupStep.DONE -> Done(
                         onTour = { save(step); finish(tour = true) },
-                        lines = listOf(
-                            "Distracting apps" to (if (SetupStep.APPS in left) "not now" else if (distracting.isEmpty()) "none" else "${distracting.size}"),
-                            "A day's budget" to if (SetupStep.BUDGET in left) {
-                                "not now"
-                            } else {
-                                formatMinutes(
-                                    (budget.takeIf { it > 0 } ?: Onboarding.suggestedBudget((if (budgetFor == 1) weekAll else weekDistracting).toInt(), UseWidget().allowance(budgetFor == 1))).toLong(),
-                                ) + if (budgetFor == 1) " on the phone" else " in distracting apps"
-                            },
-                            "Bedtime" to if (SetupStep.BEDTIME in left) "not now" else "${formatMinuteOfDay(context, start)} – ${formatMinuteOfDay(context, end)}",
-                            "Limits" to if (SetupStep.LIMITS in left) "not now" else limitChoices.values.count { it != LimitChoice.NONE }.let { if (it == 0) "none" else "$it" },
-                            "Always available" to if (SetupStep.ALWAYS in left) "not now" else "${always.size}",
-                        ),
+                        lines = buildList {
+                            add("Distracting apps" to (if (SetupStep.APPS in left) "not now" else if (distracting.isEmpty()) "none" else "${distracting.size}"))
+                            if (SetupStep.BUDGET in steps) {
+                                add(
+                                    "A day's budget" to if (SetupStep.BUDGET in left) {
+                                        "not now"
+                                    } else {
+                                        formatMinutes(
+                                            (budget.takeIf { it > 0 } ?: Onboarding.suggestedBudget((if (budgetFor == 1) weekAll else weekDistracting).toInt(), UseWidget().allowance(budgetFor == 1))).toLong(),
+                                        ) + if (budgetFor == 1) " on the phone" else " in distracting apps"
+                                    },
+                                )
+                            }
+                            add("Bedtime" to if (SetupStep.BEDTIME in left) "not now" else "${formatMinuteOfDay(context, start)} – ${formatMinuteOfDay(context, end)}")
+                            if (SetupStep.LIMITS in steps) {
+                                add("Limits" to if (SetupStep.LIMITS in left) "not now" else limitChoices.values.count { it != LimitChoice.NONE }.let { if (it == 0) "none" else "$it" })
+                            }
+                            if (SetupStep.ALWAYS in steps) {
+                                add("Always available" to if (SetupStep.ALWAYS in left) "not now" else "${always.size}")
+                            }
+                        },
+                        launcherToggle = if (SetupStep.HOME in steps) null else (launcher to { launcher = it }),
                     )
                 }
             }
@@ -454,7 +464,11 @@ internal fun Home(on: Boolean, onOn: (Boolean) -> Unit) {
 }
 
 @Composable
-internal fun Done(lines: List<Pair<String, String>>, onTour: () -> Unit) {
+internal fun Done(
+    lines: List<Pair<String, String>>,
+    onTour: () -> Unit,
+    launcherToggle: Pair<Boolean, (Boolean) -> Unit>? = null,
+) {
     val c = Obsidian.colors
     Title("You're set", "You can change all of this later in settings.")
     SectionCard {
@@ -465,8 +479,18 @@ internal fun Done(lines: List<Pair<String, String>>, onTour: () -> Unit) {
             }
         }
     }
+    if (launcherToggle != null) {
+        SectionCard {
+            Line(
+                "Use refuge as my home screen",
+                "Optional · a calm launcher with your apps as words; switch back any time in settings",
+                launcherToggle.first,
+                launcherToggle.second,
+            )
+        }
+    }
     Text(
-        "See what else refuge does when you want: the home and lock screens, widgets, search, notes, voice notes, Obsidian and more.",
+        "Daily limits, a screen-time budget, always-available apps, notes, habits and more are waiting in focus and settings whenever you want them.",
         style = MaterialTheme.typography.bodySmall,
         color = c.textFaint,
     )

@@ -191,7 +191,7 @@ fun NoteTargetsScreen(onBack: () -> Unit, onOpenNotes: () -> Unit, onOpenJournal
         onJournalSettings = onOpenJournalSettings,
         notesTab = current.notesTab,
         onNotesTab = { on -> scope.launch { repo.updateSettings { it.copy(notesTab = on) } } },
-        voice = { app.bedtime.voice.VoiceSettingsCard() },
+        voice = if (app.bedtime.data.Features.isOn(current, app.bedtime.data.RefugeFeature.VOICE)) ({ app.bedtime.voice.VoiceSettingsCard() }) else null,
         exportedTo = current.notesExportFolder?.let { exportName ?: "the folder chosen" },
         onExportAgain = { current.notesExportFolder?.let { exportTo(it) } },
         onExportTo = { pickExport.launch(null) },

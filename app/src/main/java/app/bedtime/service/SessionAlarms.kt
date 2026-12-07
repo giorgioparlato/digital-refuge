@@ -36,7 +36,7 @@ object SessionAlarms {
 
     /** The next instant worth waking for: a session starting, or a pause ending. Null if neither is due. */
     internal fun nextWake(now: Long, zone: ZoneId, schedules: List<Schedule>, runtime: RuntimeState): Long? {
-        val starts = schedules.filterNot { it.isBlock }.mapNotNull { ScheduleEvaluator.nextStart(it, now, zone) }
+        val starts = schedules.filterNot { it.isBlock }.mapNotNull { ScheduleEvaluator.nextStart(it, now, zone, runtime.overrides[it.id]) }
         val pausesEnding = runtime.overrides.values.mapNotNull { it.pausedUntil }.filter { it > now }
         return (starts + pausesEnding).minOrNull()
     }

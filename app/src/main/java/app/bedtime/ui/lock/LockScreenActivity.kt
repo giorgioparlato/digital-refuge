@@ -637,6 +637,7 @@ private fun LockScreen(
         until = occurrence?.let { formatTime(context, it.end) },
         style = style,
         onOpen = onOpen,
+        onOpenFocus = { onOpenRoute(app.bedtime.Routes.HOME) },
         // A swipe from around the clock does what you set; every other swipe just unlocks.
         onSwipe = { swipe -> style.lockGestures[swipe]?.let(runAction) ?: onOpen() },
         onDoubleTap = style.lockGestures[Swipe.DOUBLE_TAP]?.let { action -> { runAction(action) } },
@@ -736,6 +737,7 @@ internal fun LockScreenContent(
     note: (@Composable () -> Unit)? = null,
     journal: (@Composable () -> Unit)? = null,
     noteBeside: (@Composable () -> Unit)? = null,
+    onOpenFocus: (() -> Unit)? = null,
 ) {
     var expanded by remember { mutableStateOf(initialExpanded) }
     var replying by remember { mutableStateOf(initialReplying) }
@@ -801,6 +803,7 @@ internal fun LockScreenContent(
                     screen = Screen.LOCK,
                     onClockTap = onOpen,
                     onClockDoubleTap = onClockDoubleTap,
+                    onSessionClick = onOpenFocus,
                     hours = useWidgetSlot(style.useWidgetFor(Screen.LOCK), hours, useToday, style, onHours, onWidgetHold?.let { { it(Module.HOURS) } }),
                     quote = quote?.takeIf { !quoteAtFoot }?.let { q ->
                         {

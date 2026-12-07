@@ -2,9 +2,18 @@ package app.bedtime.data
 
 import android.content.pm.ApplicationInfo
 
-/** Setup's steps, in their order; everyone goes through all of them. The [optional] ones can be left for now. */
+/** Setup's steps, in their order. First run takes [FIRST_RUN] (the essentials); re-running from settings offers [FULL]. The [optional] ones can be left for now. */
 enum class SetupStep(val optional: Boolean) {
     APPS(true), BUDGET(true), BEDTIME(true), LIMITS(true), ALWAYS(true), PERMISSION(false), HOME(false), DONE(false),
+    ;
+
+    companion object {
+        /** First launch: distracting apps, bedtime, the required permission and a summary. */
+        val FIRST_RUN: List<SetupStep> = listOf(APPS, BEDTIME, PERMISSION, DONE)
+
+        /** Every step, offered when going through setup again from settings. */
+        val FULL: List<SetupStep> = entries
+    }
 }
 
 /**

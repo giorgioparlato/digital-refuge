@@ -32,6 +32,7 @@ import app.bedtime.ui.components.CardRadius
 import app.bedtime.data.DndMode
 import app.bedtime.data.EditWindow
 import app.bedtime.data.Schedule
+import app.bedtime.data.ScheduleOverride
 import app.bedtime.data.SessionLog
 import app.bedtime.engine.ActiveState
 import app.bedtime.engine.EditWindows
@@ -61,6 +62,7 @@ internal fun ScheduleItem(
     onEdit: (String) -> Unit,
     onToggle: (Schedule, Boolean) -> Unit,
     onDelete: (Schedule) -> Unit,
+    override: ScheduleOverride? = null,
 ) {
     val running = active?.occurrenceOf(schedule.id) != null
     // The same lock the editor honours: switching a schedule off, or deleting it, would
@@ -68,13 +70,18 @@ internal fun ScheduleItem(
     val lockedUntil = if (schedule.editAfterUnlock) null else Stats.lockedUntil(history, schedule.id, now)
     // And the hours it may be changed in, if it names any.
     val shut = schedule.editWindow?.takeIf { !EditWindows.isOpen(it, minuteOfDay) }
-    SwipeToDelete(onDelete = { onDelete(schedule) }, enabled = !running && lockedUntil == null && shut == null) {
+    SwipeToDelete(
+        onDelete = { onDelete(schedule) },
+        enabled = !running && lockedUntil == null && shut == null,
+        undoLabel = "deleting ${schedule.name}",
+    ) {
         ScheduleCard(
             schedule = schedule,
             running = running,
             lockedUntil = lockedUntil,
             shutWindow = shut,
             now = now,
+            override = override,
             onClick = { onEdit(schedule.id) },
             onToggle = { onToggle(schedule, it) },
         )
@@ -89,25 +96,31 @@ private fun ScheduleCard(
     lockedUntil: Long?,
     shutWindow: EditWindow?,
     now: Long,
+    override: ScheduleOverride?,
     onClick: () -> Unit,
     onToggle: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     val c = Obsidian.colors
     val shape = RoundedCornerShape(CardRadius)
-    val next = remember(schedule, now) { ScheduleEvaluator.nextStart(schedule, now, ZoneId.systemDefault()) }
+    val zone = ZoneId.systemDefault()
+    val next = remember(schedule, now, override) { ScheduleEvaluator.nextStart(schedule, now, zone, override) }
+    val target = remember(schedule, now, override) { ScheduleEvaluator.targetOccurrence(schedule, now, zone, override) }
+    val skippingNext = target != null && override?.skippedOccurrenceStart == target.start
+    val shiftMinutes = if (target != null && override?.shiftedOccurrenceStart == target.start) override.shiftMinutes else 0
     Column(
         Modifier.fillMaxWidth().clip(shape)
             .background(if (running) c.accent.copy(alpha = 0.10f) else c.bgSecondary)
             .then(if (running) Modifier.border(1.dp, c.accentFill, shape) else Modifier)
             .clickable(onClickLabel = "Edit ${schedule.name}", onClick = onClick)
-            .padding(18.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(ScheduleIcons.of(schedule.icon), contentDescription = null, tint = c.accent, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f).alpha(if (schedule.enabled) 1f else 0.6f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(ScheduleIcons.of(schedule.icon), contentDescription = null, tint = c.accent, modifier = Modifier.padding(end = 8.dp).size(18.dp))
-                    Text(schedule.name, style = MaterialTheme.typography.titleMedium, color = c.textNormal)
+                    Text(schedule.name, style = MaterialTheme.typography.titleSmall, color = c.textNormal)
                     if (running) {
                         Spacer(Modifier.width(8.dp))
                         Tag("on now", accent = true)
@@ -117,7 +130,7 @@ private fun ScheduleCard(
                 Text(
                     "${formatMinuteOfDay(context, schedule.startMinute)} – ${formatMinuteOfDay(context, schedule.endMinute)} · " +
                         formatDays(schedule.days),
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = c.textMuted,
                 )
             }
@@ -156,11 +169,23 @@ private fun ScheduleCard(
             )
         } else if (!running && schedule.enabled && next != null) {
             Spacer(Modifier.height(10.dp))
+            val statusLine = when {
+                skippingNext -> "skipping next · starts ${formatRelative(context, next)}"
+                shiftMinutes != 0 -> "starts ${formatRelative(context, next)} · shifted ${formatShift(shiftMinutes)}"
+                else -> "starts ${formatRelative(context, next)}"
+            }
             Text(
-                "starts ${formatRelative(context, next)}",
+                statusLine,
                 style = MaterialTheme.typography.labelMedium,
-                color = c.accentText,
+                color = if (skippingNext || shiftMinutes != 0) c.textMuted else c.accentText,
             )
         }
     }
+}
+
+/** "+1 h", "+30 min", "−30 min". */
+internal fun formatShift(minutes: Int): String {
+    val sign = if (minutes > 0) "+" else "−"
+    val abs = kotlin.math.abs(minutes)
+    return if (abs % 60 == 0) "$sign${abs / 60} h" else "$sign$abs min"
 }

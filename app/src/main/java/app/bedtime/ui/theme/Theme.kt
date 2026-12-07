@@ -64,19 +64,18 @@ data class ObsidianColors(
 
 val DarkObsidian = ObsidianColors(
     isDark = true,
-    bgPrimary = Color(0xFF282828),
-    bgPrimaryAlt = Color(0xFF222222),
-    bgSecondary = Color(0xFF2F2F2F),
-    fade = Color(0xFF232926),
-    border = Color(0xFF3A3A3A),
-    interactive = Color(0xFF363636),
-    interactiveHover = Color(0xFF424242),
+    bgPrimary = Color(0xFF1F1F1E),
+    bgPrimaryAlt = Color(0xFF181817),
+    bgSecondary = Color(0xFF292928),
+    fade = Color(0xFF1D2420),
+    border = Color(0xFF343432),
+    interactive = Color(0xFF323230),
+    interactiveHover = Color(0xFF3D3D3B),
     textNormal = Color(0xFFD7C0A3), // d-gray-20
     textMuted = Color(0xFFAB916D), // d-gray-40
     textFaint = Color(0xFFA08868), // d-gray-50 lifted (2026-11-21): 4.4:1 on the page, readable at 12 sp
-    // A sage green, chosen in Claude Design (2026-10-17) over Primary's brighter one: calmer, and
-    // still rich enough to tell from orange in the charts.
-    accent = Color(0xFF58A87C),
+    // A sage green, lifted slightly for clean night luminance on deeper warm charcoal.
+    accent = Color(0xFF6BB88E),
     accentFill = Color(0xFF3A5F4A),
     textOnAccent = Color(0xFFEBD8C6), // d-gray-10
     accentText = Color(0xFF86BC9F),

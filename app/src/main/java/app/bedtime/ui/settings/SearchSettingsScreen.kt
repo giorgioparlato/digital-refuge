@@ -689,10 +689,18 @@ private fun TryIt(list: List<SearchChoice>, labels: Map<String, String>, keyword
         ObsidianTextField(value = text, onValueChange = { text = it }, placeholder = "anna, t 10, m cafe…")
         if (text.isBlank()) return@SectionCard
         val usable = SearchOrder.usable(list, off)
-        val hit = Keywords.match(text, keywords.filterKeys { key -> usable.any { it.key == key } })
+        val activeKeywords = keywords.filterKeys { key -> usable.any { it.key == key } }
+        val hit = Keywords.match(text, activeKeywords)
+        val ready = if (hit == null) Keywords.ready(text, activeKeywords) else null
         Spacer(Modifier.height(10.dp))
         if (hit != null) {
             Text("By its keyword, only: ${labels[hit.key] ?: hit.key}, with “${hit.words}”", style = MaterialTheme.typography.bodyMedium, color = c.textNormal)
+        } else if (ready != null) {
+            Text(
+                if (ready.dedicated) "Keyword ready: ${labels[ready.key] ?: ready.key} — keep typing to search" else "Keyword ready at the top: ${labels[ready.key] ?: ready.key} (space to narrow to it)",
+                style = MaterialTheme.typography.bodyMedium,
+                color = c.accentText,
+            )
         } else {
             val every = usable.filterNot { it.keywordOnly }
             Text("Apps whose name matches “${text.trim()}”, then, where they have something for it:", style = MaterialTheme.typography.bodyMedium, color = c.textMuted)

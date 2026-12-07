@@ -199,8 +199,8 @@ private fun FeaturePage(f: Feature, onOpen: (String) -> Unit, onTab: (String) ->
     // Where it's set up: what the card says, and where it goes.
     val (action, place, go) = when (f) {
         Feature.SESSION -> Triple("set it up", "in the focus tab", { onTab(Routes.HOME) })
-        Feature.HOME_SCREEN -> Triple("set it up", "in home screen settings", { onOpen(Routes.SETTINGS_HOME) })
-        Feature.LOCK_SCREEN -> Triple("set it up", "in lock screen settings", { onOpen(Routes.SETTINGS_LOCK) })
+        Feature.HOME_SCREEN -> Triple("set it up", "in screens & search settings", { onOpen(Routes.SETTINGS_HOME) })
+        Feature.LOCK_SCREEN -> Triple("set it up", "in screens & search settings", { onOpen(Routes.SETTINGS_LOCK) })
         Feature.WIDGETS -> Triple("set it up", "in widget settings", { onOpen(Routes.STYLE_SHOWN) })
         Feature.INSIGHTS -> Triple("open it", "in insights", { onOpen(Routes.STATS) })
         Feature.SEARCH, Feature.DICTIONARY -> Triple("set it up", "in search settings", { onOpen(Routes.SEARCH) })

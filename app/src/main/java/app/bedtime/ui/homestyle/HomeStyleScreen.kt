@@ -283,6 +283,8 @@ fun HomeStyleScreen(
         initialScreen = screen,
         notes = notes,
         habits = current.habits,
+        lockScreenEnabled = app.bedtime.data.Features.isOn(current, app.bedtime.data.RefugeFeature.LOCK_SCREEN),
+        allowedModules = Module.entries.filter { app.bedtime.data.Features.moduleAllowed(current, it) }.toSet(),
         onHabitShown = { on ->
             { id, shown -> scope.launch { repo.updateSettings { s -> s.copy(habits = s.habits.map { if (it.id == id) it.withShownOn(on, shown) else it }) } } }
         },
@@ -351,11 +353,18 @@ internal fun HomeStyleContent(
     onHabitShown: (Screen) -> (String, Boolean) -> Unit = { { _, _ -> } },
     /** Opens one of digital refuge's pages, from a widget's options. */
     onOpen: (String) -> Unit = {},
+    /** Whether the Lock screen feature is enabled (hides the Home/Lock switcher when off). */
+    lockScreenEnabled: Boolean = true,
+    /** Widget modules enabled by the user's chosen features. */
+    allowedModules: Set<Module> = Module.entries.toSet(),
 ) {
     val context = LocalContext.current
     val c = Obsidian.colors
     var pickingSwipe by rememberSaveable { mutableStateOf<Swipe?>(null) }
-    var widgetScreen by rememberSaveable { mutableStateOf(initialScreen) }
+    val isGestures = page == StylePage.GESTURES || page == StylePage.SWIPES
+    var widgetScreen by rememberSaveable(page, initialScreen, lockScreenEnabled) {
+        mutableStateOf(if (!lockScreenEnabled) Screen.HOME else if (page == StylePage.SWIPES) Screen.LOCK else initialScreen)
+    }
     // Look and widgets are each screen's own: the lock screen's choices sit over the home screen's, so
     // these pages show the screen picked, and what's changed here changes for that screen.
     val screen = if (page == StylePage.LOOK || page == StylePage.SHOWN) widgetScreen else Screen.HOME
@@ -394,7 +403,13 @@ internal fun HomeStyleContent(
             },
         )
     }
-    Scaffold(containerColor = c.bgPrimary, topBar = { ObsidianTopBar(page.title, onBack = onBack) }) { padding ->
+    val topTitle = if (isGestures) "Gestures" else page.title
+    val topIntro = when {
+        isGestures && widgetScreen == Screen.LOCK -> StylePage.SWIPES.intro
+        isGestures -> StylePage.GESTURES.intro
+        else -> page.intro
+    }
+    Scaffold(containerColor = c.bgPrimary, topBar = { ObsidianTopBar(topTitle, onBack = onBack) }) { padding ->
         Column(
             Modifier
                 .fillMaxSize()
@@ -403,9 +418,9 @@ internal fun HomeStyleContent(
                 .padding(horizontal = PageGutter, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text(page.intro, style = MaterialTheme.typography.bodyMedium, color = c.textMuted)
-            // Which screen: first, so the lock screen's own are easy to find; the preview follows it.
-            if (page == StylePage.SHOWN || page == StylePage.LOOK) {
+            Text(topIntro, style = MaterialTheme.typography.bodyMedium, color = c.textMuted)
+            // Which screen: first, so the lock screen's own are easy to find; the preview or list follows it.
+            if (lockScreenEnabled && (page == StylePage.SHOWN || page == StylePage.LOOK || isGestures)) {
                 SegmentedChoice(
                     options = listOf("Home screen", "Lock screen"),
                     selected = widgetScreen.ordinal,
@@ -517,7 +532,15 @@ internal fun HomeStyleContent(
                     title = if (widgetScreen == Screen.HOME) "On the home screen" else "On the lock screen",
                     subtitle = "Tap one for its options; drag by the handle to change the order",
                 ) {
-                    WidgetList(style, widgetScreen, onChange, onShowCalendar, Module.entries.filter { optionsOf(it).isNotEmpty() }.toSet(), moduleOptions)
+                    WidgetList(
+                        style,
+                        widgetScreen,
+                        onChange,
+                        onShowCalendar,
+                        Module.entries.filter { optionsOf(it).isNotEmpty() }.toSet(),
+                        moduleOptions,
+                        allowedModules = allowedModules,
+                    )
                 }
             }
             if (page == StylePage.NOTIFICATIONS) {
@@ -585,7 +608,7 @@ internal fun HomeStyleContent(
                     }
                 }
             }
-            if (page == StylePage.GESTURES) {
+            if (isGestures && widgetScreen == Screen.HOME) {
                 SectionCard {
                     OptionRow(LineIcons.KeyboardArrowUp, "Swipe up", description = "All apps and search")
                     HomeGesture.entries.forEach { gesture ->
@@ -600,7 +623,7 @@ internal fun HomeStyleContent(
                     }
                 }
             }
-            if (page == StylePage.SWIPES) {
+            if (isGestures && widgetScreen == Screen.LOCK) {
                 SectionCard {
                     Swipe.entries.forEach { swipe ->
                         val target = style.lockGestures[swipe]
@@ -894,18 +917,20 @@ private fun WidgetList(
     onShowCalendar: (HomeStyle) -> Unit,
     withOptions: Set<Module>,
     options: @Composable (Module) -> Unit,
+    allowedModules: Set<Module> = Module.entries.toSet(),
 ) {
     val c = Obsidian.colors
     val list = Modules.of(style, screen)
-    val shown = list.filter { it.on }
-    val hidden = list.filterNot { it.on }
+    val shown = list.filter { it.on && it.module in allowedModules }
+    val hidden = list.filter { !it.on && it.module in allowedModules }
+    val disabledModules = list.filter { it.module !in allowedModules }
     var open by rememberSaveable(screen) { mutableStateOf<Module?>(null) }
     fun switch(module: Module, on: Boolean) {
         val updated = Modules.with(style, screen, list.map { if (it.module == module) it.copy(on = on) else it })
         if (on && module == Module.EVENT) onShowCalendar(updated) else onChange(updated)
     }
     // Those shown, in their order: a tap opens a widget's options right here, the − hides it.
-    DragList(shown, key = { it.module.name }, onMoved = { moved -> onChange(Modules.with(style, screen, moved + hidden)) }) { choice ->
+    DragList(shown, key = { it.module.name }, onMoved = { moved -> onChange(Modules.with(style, screen, moved + hidden + disabledModules)) }) { choice ->
         val module = choice.module
         val opened = open == module && module in withOptions
         Column(Modifier.weight(1f)) {

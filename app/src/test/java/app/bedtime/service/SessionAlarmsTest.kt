@@ -75,4 +75,14 @@ class SessionAlarmsTest {
         val paused = RuntimeState(overrides = mapOf("night" to ScheduleOverride(pausedUntil = at(monday, 23, 10))))
         assertEquals(at(monday, 23, 10), wake(at(monday, 23), schedules = listOf(block), runtime = paused))
     }
+
+    @Test
+    fun aPlannedSkipOrShiftMovesTheWakeUp() {
+        val tuesday = monday.plusDays(1)
+        val skipped = RuntimeState(overrides = mapOf("night" to ScheduleOverride(skippedOccurrenceStart = at(monday, 22))))
+        assertEquals(at(tuesday, 22), wake(at(monday, 12), runtime = skipped))
+
+        val shifted = RuntimeState(overrides = mapOf("night" to ScheduleOverride(shiftedOccurrenceStart = at(monday, 22), shiftMinutes = 60)))
+        assertEquals(at(monday, 23), wake(at(monday, 12), runtime = shifted))
+    }
 }

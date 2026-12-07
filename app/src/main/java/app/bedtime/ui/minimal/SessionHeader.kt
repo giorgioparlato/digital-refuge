@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Arrangement
 import app.bedtime.ui.components.WeatherIcons
 import app.bedtime.data.WeatherView
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -97,6 +98,8 @@ internal fun SessionHeader(
     onClockTap: (() -> Unit)? = null,
     /** A double tap on the clock: its own gesture, or the screen's double tap. */
     onClockDoubleTap: (() -> Unit)? = null,
+    /** Opens the focus page, from a tap on the session pill. */
+    onSessionClick: (() -> Unit)? = null,
     /** A long press on the weather: the weather app, where it's given; otherwise the widget's sheet. */
 ) {
     val hold: (Module) -> (() -> Unit)? = { m -> onHold?.let { { it(m) } } }
@@ -129,6 +132,9 @@ internal fun SessionHeader(
     val besideHead = if (beside.isNotEmpty()) modules.takeWhile { it == Module.CLOCK || it == Module.DATE }.size else 0
     val noteInList = besideHead == 0 || noteBeside == null
     val habitsInList = habitsAt == HabitsPlace.ROW || (habitsAt == HabitsPlace.BESIDE_CLOCK && besideHead == 0)
+    // Stay compact beside the date whenever Date is full-width; otherwise fall back below the clock group.
+    val dateIndex = modules.indexOf(Module.DATE)
+    val inlinePill = dateIndex >= 0 && dateIndex >= besideHead
     val one: @Composable (Int, Module) -> Unit = { at, module ->
             when (module) {
                 // Gone: never among the modules shown.
@@ -162,7 +168,7 @@ internal fun SessionHeader(
                         WeatherBeside(weather, style, onWeather, hold(Module.WEATHER))
                     }
                 }
-                Module.DATE -> Row(held(Module.DATE), verticalAlignment = Alignment.CenterVertically) {
+                Module.DATE -> Row(held(Module.DATE).padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.getDefault()).format(now),
                         style = MaterialTheme.typography.titleMedium,
@@ -173,6 +179,17 @@ internal fun SessionHeader(
                         modifier = Modifier.weight(1f),
                     )
                     if (weather != null && detailOnDate) WeatherDetail(weather, style, onWeather, onWeatherHold = hold(Module.WEATHER))
+                    if (inlinePill) {
+                        SessionPill(
+                            scheduleName,
+                            until,
+                            scheduleIcon,
+                            style,
+                            inline = true,
+                            compact = weather != null && detailOnDate,
+                            onClick = onSessionClick,
+                        )
+                    }
                 }.also { if (habitsAt == HabitsPlace.UNDER_DATE) habits?.let { Column(held(Module.HABITS).padding(top = 4.dp)) { it() } } }
                 Module.WEATHER -> if (weather != null) {
                     val nowHere = hasNow && !clockShown
@@ -213,10 +230,10 @@ internal fun SessionHeader(
                 Module.NOTE -> if (noteInList) note?.let { Column(held(Module.NOTE)) { it() } }
                 Module.JOURNAL -> journal?.invoke()
             }
-            if (at == pillAfter && at >= besideHead) SessionPill(scheduleName, until, scheduleIcon, style)
+            if (!inlinePill && at == pillAfter && at >= besideHead) SessionPill(scheduleName, until, scheduleIcon, style, onClick = onSessionClick)
     }
     Column {
-        if (pillAfter < 0) SessionPill(scheduleName, until, scheduleIcon, style)
+        if (!inlinePill && pillAfter < 0) SessionPill(scheduleName, until, scheduleIcon, style, onClick = onSessionClick)
         if (besideHead > 0) {
             // The clock as wide as it is (or as the note's chosen share leaves), and the note in all the room beside it.
             androidx.compose.ui.layout.Layout(
@@ -247,7 +264,7 @@ internal fun SessionHeader(
                     note.place(clock.width, 0)
                 }
             }
-            if (pillAfter in 0 until besideHead) SessionPill(scheduleName, until, scheduleIcon, style)
+            if (!inlinePill && pillAfter in 0 until besideHead) SessionPill(scheduleName, until, scheduleIcon, style, onClick = onSessionClick)
         }
         modules.drop(besideHead).forEachIndexed { i, m -> one(besideHead + i, m) }
     }
@@ -255,11 +272,18 @@ internal fun SessionHeader(
 
 /** The session's name and end, with its mark; nothing outside sessions. */
 @Composable
-private fun SessionPill(scheduleName: String?, until: String?, scheduleIcon: String?, style: HomeStyle) {
+private fun SessionPill(
+    scheduleName: String?,
+    until: String?,
+    scheduleIcon: String?,
+    style: HomeStyle,
+    inline: Boolean = false,
+    compact: Boolean = false,
+    onClick: (() -> Unit)? = null,
+) {
     if (scheduleName == null || until == null) return
     val p = style.palette()
-    // How much of the session has passed, as a thin line under the words: read from the running
-    // session itself, so the pill needs nothing more passed down to it.
+    // How much of the session has passed, as a thin line along the pill's bottom edge.
     val context = androidx.compose.ui.platform.LocalContext.current
     val progress = if (androidx.compose.ui.platform.LocalInspectionMode.current) {
         null
@@ -271,23 +295,40 @@ private fun SessionPill(scheduleName: String?, until: String?, scheduleIcon: Str
             ((at - o.start).toFloat() / (o.end - o.start).coerceAtLeast(1)).coerceIn(0f, 1f)
         }
     }
-    Spacer(Modifier.height(16.dp))
-    Column(
+    if (!inline) Spacer(Modifier.height(12.dp))
+    val showEnd = !compact && (!inline || scheduleName.length <= 14)
+    val label = if (showEnd) "$scheduleName · $until" else scheduleName
+    Box(
         Modifier
+            .then(if (inline) Modifier.padding(start = 10.dp) else Modifier)
             .width(androidx.compose.foundation.layout.IntrinsicSize.Max)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(99.dp))
             .background(p.chip)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .then(if (onClick != null) Modifier.clickable(onClickLabel = "open focus", onClick = onClick) else Modifier),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(ScheduleIcons.of(scheduleIcon), contentDescription = null, tint = p.accent, modifier = Modifier.size(14.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("$scheduleName · until $until", style = MaterialTheme.typography.labelLarge, color = p.muted)
+        Row(
+            Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(ScheduleIcons.of(scheduleIcon), contentDescription = null, tint = p.accent, modifier = Modifier.size(13.dp))
+            Spacer(Modifier.width(5.dp))
+            Text(
+                label,
+                style = MaterialTheme.typography.labelMedium,
+                color = p.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         if (progress != null) {
-            Spacer(Modifier.height(7.dp))
-            Box(Modifier.fillMaxWidth().height(2.dp).clip(RoundedCornerShape(50)).background(p.text.copy(alpha = 0.14f))) {
-                Box(Modifier.fillMaxWidth(progress).height(2.dp).clip(RoundedCornerShape(50)).background(p.muted))
+            Box(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .height(2.dp)
+                    .background(p.text.copy(alpha = 0.08f)),
+            ) {
+                Box(Modifier.fillMaxWidth(progress).height(2.dp).background(p.accent.copy(alpha = 0.55f)))
             }
         }
     }

@@ -617,7 +617,7 @@ class ScreenshotTest {
     @Test
     fun settingsShortcuts() = shot {
         SettingsContent(
-            place = app.bedtime.ui.settings.SettingsPlace.SHORTCUTS,
+            place = app.bedtime.ui.settings.SettingsPlace.ABOUT,
             settings = AppSettings(),
             blocks = listOf(Samples.focus, Samples.deepWork),
             setupStepsLeft = 0,
@@ -826,7 +826,7 @@ class ScreenshotTest {
     @Test
     fun settingsHomeScreen() = shot {
         SettingsContent(
-            place = app.bedtime.ui.settings.SettingsPlace.HOME,
+            place = app.bedtime.ui.settings.SettingsPlace.SCREENS,
             settings = AppSettings(homeScreen = true),
             blocks = listOf(Samples.focus),
             setupStepsLeft = 0,
@@ -838,7 +838,7 @@ class ScreenshotTest {
     @Test
     fun settingsLockScreen() = shot {
         SettingsContent(
-            place = app.bedtime.ui.settings.SettingsPlace.LOCK,
+            place = app.bedtime.ui.settings.SettingsPlace.FOCUS,
             settings = AppSettings(homeScreen = true, homeStyle = HomeStyle(lockNotifications = true)),
             blocks = listOf(Samples.focus),
             setupStepsLeft = 0,

@@ -134,6 +134,8 @@ object Routes {
     const val TEMPLATE = "template/"
     const val UNLOCK = "unlock/"
     const val LIMIT = "limit/"
+    const val LIMIT_DRAFT = "limit-draft"
+    const val SCHEDULE_DRAFT = "schedule-draft"
     const val STATS = "stats"
     const val QUOTES = "quotes"
     const val NOTES = "notes"
@@ -160,6 +162,7 @@ object Routes {
     const val SETTINGS_FOCUS = "settings/focus"
     const val SETTINGS_START = "settings/start"
     const val SETTINGS_JOURNAL = "settings/journal"
+    const val FEATURES = "settings/features"
     const val APP_LIST = "settings/applist"
     const val COVER_MESSAGES = "settings/messages"
     const val PROBLEMS = "settings/problems"
@@ -169,7 +172,7 @@ object Routes {
     /** Settings' own pages: each has the search icon at the top right. */
     val SETTINGS_PAGES by lazy {
         setOf(
-            SETTINGS_HOME, SETTINGS_LOCK, SETTINGS_APPS, SETTINGS_SHORTCUTS, SETTINGS_ABOUT, SETTINGS_FOCUS, SETTINGS_START, APP_LIST, COVER_MESSAGES, PROBLEMS,
+            SETTINGS_HOME, SETTINGS_LOCK, SETTINGS_APPS, SETTINGS_SHORTCUTS, SETTINGS_ABOUT, SETTINGS_FOCUS, SETTINGS_START, FEATURES, APP_LIST, COVER_MESSAGES, PROBLEMS,
             HOME_STYLE, HOME_STYLE_LOCK, STYLE_SHOWN, STYLE_SHOWN_LOCK, STYLE_SWIPES, STYLE_NOTIFICATIONS, STYLE_GESTURES,
             SEARCH, DISTRACTION, GROUPS, ALWAYS_AVAILABLE, QUICK_NOTES, JOURNAL_PROMPTS, WHY, MOODS, LAUNCHER, QUOTES, SETUP,
         )
@@ -250,6 +253,23 @@ private fun BedtimeNavigation(pendingRoute: String?, onRouteConsumed: () -> Unit
         push(route)
     }
 
+    var pendingLimitDraftJson by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingScheduleDraftJson by rememberSaveable { mutableStateOf<String?>(null) }
+    fun handleNudgeAction(action: app.bedtime.engine.NudgeAction) {
+        when (action) {
+            is app.bedtime.engine.NudgeAction.NewLimit -> {
+                pendingLimitDraftJson = app.bedtime.data.AppJson.encodeToString(app.bedtime.data.AppLimit.serializer(), action.draft)
+                push(Routes.LIMIT_DRAFT)
+            }
+            is app.bedtime.engine.NudgeAction.NewSchedule -> {
+                pendingScheduleDraftJson = app.bedtime.data.AppJson.encodeToString(app.bedtime.data.Schedule.serializer(), action.draft)
+                push(Routes.SCHEDULE_DRAFT)
+            }
+            is app.bedtime.engine.NudgeAction.EditLimit -> push(Routes.LIMIT + action.limitId)
+            is app.bedtime.engine.NudgeAction.EditSchedule -> push(Routes.EDIT + action.scheduleId)
+        }
+    }
+
     // One-time starter groups: "Social & feeds" (installed ones) and "Essentials".
     val context = LocalContext.current
     LaunchedEffect(Unit) {
@@ -272,8 +292,8 @@ private fun BedtimeNavigation(pendingRoute: String?, onRouteConsumed: () -> Unit
             val route = if (pendingRoute == Routes.SCHEDULES || pendingRoute == Routes.LIMITS) Routes.HOME else pendingRoute
             // Notes are a tab too, when you've asked for one.
             val current = Repository.get(context).settings.first()
-            val notesTab = route == Routes.NOTES && current.notesTab
-            val habitsTab = route == Routes.HABITS && current.habitsTab
+            val notesTab = route == Routes.NOTES && current.notesTab && app.bedtime.data.Features.isOn(current, app.bedtime.data.RefugeFeature.NOTES)
+            val habitsTab = route == Routes.HABITS && current.habitsTab && app.bedtime.data.Features.isOn(current, app.bedtime.data.RefugeFeature.HABITS)
             if (route in Routes.TABS || notesTab || habitsTab) {
                 tab = route
                 stack.clear()
@@ -310,23 +330,32 @@ private fun BedtimeNavigation(pendingRoute: String?, onRouteConsumed: () -> Unit
                 }
             }
         }
+        val notesEnabled = loaded == null || app.bedtime.data.Features.isOn(loaded, app.bedtime.data.RefugeFeature.NOTES)
+        val journalEnabled = loaded == null || app.bedtime.data.Features.isOn(loaded, app.bedtime.data.RefugeFeature.JOURNAL)
+        val habitsEnabled = loaded == null || app.bedtime.data.Features.isOn(loaded, app.bedtime.data.RefugeFeature.HABITS)
+        val showNotesTab = loaded?.notesTab == true && notesEnabled
+        val showHabitsTab = loaded?.habitsTab == true && habitsEnabled
+        // If a feature whose tab was open is switched off, return to focus cleanly.
+        LaunchedEffect(showNotesTab, showHabitsTab) {
+            if ((tab == Routes.NOTES && !showNotesTab) || (tab == Routes.HABITS && !showHabitsTab)) tab = Routes.HOME
+        }
         // Held, the notes tab or focus's notes button: straight to writing.
         val notesMenu = NotesMenu(
             newNote = { push(Routes.note(java.util.UUID.randomUUID().toString())) },
-            journal = { push(Routes.JOURNAL_TODAY) },
+            journal = if (journalEnabled) ({ push(Routes.JOURNAL_TODAY) }) else null,
             todo = { addingTodo = true },
             record = loaded?.takeIf { app.bedtime.data.Voice.ready(it) }?.let { { context.startActivity(app.bedtime.voice.RecordActivity.intent(context)) } },
         )
         TabShell(
             tab,
-            notesTab = loaded?.notesTab == true,
-            habitsTab = loaded?.habitsTab == true,
+            notesTab = showNotesTab,
+            habitsTab = showHabitsTab,
             onTab = { tab = it },
             notesMenu = notesMenu,
         ) {
             key(tab) {
                 when (tab) {
-                    Routes.INSIGHTS -> StatsScreen(onBack = null, onOpen = ::push)
+                    Routes.INSIGHTS -> StatsScreen(onBack = null, onOpen = ::push, onNudgeAction = ::handleNudgeAction)
                     Routes.SETTINGS -> SettingsScreen(onOpen = ::push)
                     Routes.NOTES -> NotesScreen(onBack = null, onSettings = { push(Routes.QUICK_NOTES) })
                     Routes.HABITS -> app.bedtime.ui.habits.HabitsScreen(onBack = null)
@@ -336,10 +365,10 @@ private fun BedtimeNavigation(pendingRoute: String?, onRouteConsumed: () -> Unit
                         onTemplate = { key -> push(Routes.TEMPLATE + key) },
                         onSetup = { push(Routes.SETUP) },
                         onUnlock = { id -> push(Routes.unlock(id)) },
-                        onNotes = { if (loaded?.notesTab == true) tab = Routes.NOTES else push(Routes.NOTES) },
+                        onNotes = { if (showNotesTab) tab = Routes.NOTES else push(Routes.NOTES) },
                         notesShortcuts = notesMenu.items(),
-                        // With a notes tab of their own, the button at the top would only say it twice.
-                        notesButton = loaded?.notesTab != true,
+                        // With a notes tab of their own (or notes switched off), the button at the top stays hidden.
+                        notesButton = notesEnabled && !showNotesTab,
                         onWhy = { push(Routes.SETTINGS_FOCUS) },
                         onEditLimit = { id -> push(Routes.LIMIT + id) },
                         onCreateLimit = { push(Routes.LIMIT) },
@@ -375,18 +404,22 @@ private fun BedtimeNavigation(pendingRoute: String?, onRouteConsumed: () -> Unit
             top == Routes.APP_LIST -> app.bedtime.ui.settings.AppListScreen(onBack = ::pop)
             top == Routes.COVER_MESSAGES -> app.bedtime.ui.settings.CoverMessagesScreen(onBack = ::pop)
             top == Routes.PROBLEMS -> app.bedtime.ui.settings.ProblemsScreen(onBack = ::pop)
-            SettingsPlace.entries.any { it.route == top } -> SettingsScreen(SettingsPlace.entries.first { it.route == top }, onBack = ::pop, onOpen = ::push)
+            top == Routes.FEATURES -> app.bedtime.ui.settings.ChooseFeaturesScreen(onBack = ::pop)
+            SettingsPlace.forRoute(top) != null -> SettingsScreen(SettingsPlace.forRoute(top), onBack = ::pop, onOpen = ::push)
             top == Routes.DISTRACTION -> DistractionScreen(onBack = ::pop)
             top == Routes.HABITS -> app.bedtime.ui.habits.HabitsScreen(onBack = ::pop)
             top == Routes.GROUPS -> GroupsScreen(onBack = ::pop)
             top == Routes.ALWAYS_AVAILABLE -> AlwaysAvailableScreen(onBack = ::pop)
             top == Routes.ONBOARDING -> OnboardingScreen(onDone = ::pop)
-            // Setup again, from settings: back where it was opened, or on to the page it asked for.
-            top == Routes.WALKTHROUGH -> app.bedtime.ui.onboarding.SetupFlow(onDone = { routes ->
-                pop()
-                routes.forEach { push(it) }
-            })
-            top == Routes.STATS -> StatsScreen(onBack = ::pop, onOpen = ::push)
+            // Setup again, from settings: full walkthrough, back where it was opened, or on to the page it asked for.
+            top == Routes.WALKTHROUGH -> app.bedtime.ui.onboarding.SetupFlow(
+                onDone = { routes ->
+                    pop()
+                    routes.forEach { push(it) }
+                },
+                full = true,
+            )
+            top == Routes.STATS -> StatsScreen(onBack = ::pop, onOpen = ::push, onNudgeAction = ::handleNudgeAction)
             top == Routes.QUOTES -> QuotesScreen(onBack = ::pop)
             top == Routes.NOTES -> NotesScreen(onBack = ::pop, onSettings = { push(Routes.QUICK_NOTES) })
             top == Routes.JOURNAL_TODAY -> NotesScreen(onBack = ::pop, onSettings = { push(Routes.QUICK_NOTES) }, openJournal = true)
@@ -434,6 +467,25 @@ private fun BedtimeNavigation(pendingRoute: String?, onRouteConsumed: () -> Unit
             )
             top.startsWith(Routes.NOTE) -> NotesScreen(onBack = ::pop, initialOpen = top.removePrefix(Routes.NOTE), onSettings = { push(Routes.QUICK_NOTES) })
             top.startsWith(Routes.UNLOCK) -> UnlockScreen(top.removePrefix(Routes.UNLOCK), onBack = ::pop)
+            top == Routes.LIMIT_DRAFT -> LimitEditScreen(
+                limitId = null,
+                onBack = ::pop,
+                initialDraft = pendingLimitDraftJson?.let {
+                    runCatching { app.bedtime.data.AppJson.decodeFromString(app.bedtime.data.AppLimit.serializer(), it) }.getOrNull()
+                },
+            )
+            top == Routes.SCHEDULE_DRAFT -> ScheduleEditScreen(
+                scheduleId = null,
+                template = null,
+                onBack = ::pop,
+                onSaved = ::popToTab,
+                onUnlock = { id -> push(Routes.unlock(id)) },
+                onSetup = { push(Routes.SETUP) },
+                onHowItWorks = { push(Routes.ONBOARDING) },
+                initialDraft = pendingScheduleDraftJson?.let {
+                    runCatching { app.bedtime.data.AppJson.decodeFromString(app.bedtime.data.Schedule.serializer(), it) }.getOrNull()
+                },
+            )
             top.startsWith(Routes.LIMIT) -> LimitEditScreen(top.removePrefix(Routes.LIMIT).ifEmpty { null }, onBack = ::pop)
         }
         }
@@ -484,10 +536,10 @@ private fun TabShell(tab: String, notesTab: Boolean, habitsTab: Boolean = false,
 }
 
 /** What a long press on the notes tab offers: a new note, today's microjournal, a to-do, and a voice note once they're set up. */
-private class NotesMenu(val newNote: () -> Unit, val journal: () -> Unit, val todo: () -> Unit, val record: (() -> Unit)? = null) {
+private class NotesMenu(val newNote: () -> Unit, val journal: (() -> Unit)?, val todo: () -> Unit, val record: (() -> Unit)? = null) {
     /** As the menu shows them, in order. */
     fun items(): List<Pair<String, () -> Unit>> =
-        listOf("New note" to newNote, "Today's microjournal" to journal, "Add a to-do" to todo) + listOfNotNull(record?.let { "Record a voice note" to it })
+        listOf("New note" to newNote) + listOfNotNull(journal?.let { "Today's microjournal" to it }) + listOf("Add a to-do" to todo) + listOfNotNull(record?.let { "Record a voice note" to it })
 }
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
