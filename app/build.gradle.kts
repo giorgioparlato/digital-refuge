@@ -30,8 +30,8 @@ android {
         applicationId = "app.bedtime"
         minSdk = 26
         targetSdk = 35
-        versionCode = 113
-        versionName = "0.9.67"
+        versionCode = 114
+        versionName = "0.9.68"
         // Whisper, for transcribing voice notes: built for 64-bit phones only (cpp/CMakeLists.txt), the
         // rest of the app as before.
         externalNativeBuild {
@@ -63,7 +63,12 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
             // Signed with the real key when local.properties has one. Without it the build still runs,
             // but comes out unsigned rather than stamped with the debug key: a debug-signed release
             // installs as a different developer and can't upgrade a real one, and the only sign of it

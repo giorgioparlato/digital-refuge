@@ -13,6 +13,17 @@ data class ChangelogEntry(val versionCode: Int, val versionName: String, val lin
 object Changelog {
     val entries: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            114,
+            "0.9.68",
+            listOf(
+                "Each widget now has its own independent frame setting (Plain, Soft tint, Top & bottom, plus Left rule for Quote), with neighbouring soft-tinted widgets merging cleanly into one card.",
+                "Long-pressing an empty spot on your home or lock screen opens a calmer sheet with compact widget chips and quick tiles for Order, Look, and Gestures.",
+                "Per-widget long-press sheets are quieter and shorter: Hide moves to a header pill, colours show as circular swatches (tucked under Colours on the distraction tracker), habits and tracker figures wrap as chips, the note picker folds away until you tap Change, and Quote opens one unified sheet with Favourite, Another, and Never show on both home and lock.",
+                "Fixed monthly insights losing older days when Android's short event window rolled over, fell back cleanly to saved month totals and top apps, and stopped counting still-running sessions in the weekly look-back.",
+                "Aligned limit card typography with blocks and schedules, fixed the microjournal widget's settings link, and enabled R8 shrinking to cut the app's install size by more than half.",
+            ),
+        ),
+        ChangelogEntry(
             113,
             "0.9.67",
             listOf(

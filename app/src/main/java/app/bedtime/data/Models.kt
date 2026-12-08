@@ -301,6 +301,10 @@ enum class HabitsPlace { ROW, UNDER_DATE, BESIDE_CLOCK }
 @Serializable
 enum class NoteSwipe { CLEAR, LATER, MARK_READ, QUIET, REPLY }
 
+/** Subtle optional visual framing for a widget on the home or lock screen. */
+@Serializable
+enum class WidgetFrame { PLAIN, SOFT_TINT, RULES, LEFT_RULE }
+
 /** Look of the minimal home screen. Colours are ARGB. */
 @Serializable
 data class HomeStyle(
@@ -432,7 +436,18 @@ data class HomeStyle(
     val lockUseWidget: UseWidget? = null,
     /** The lock screen's own look and widget options, over these. */
     val lock: LockLook = LockLook(),
+    /** Per-widget framing on the home and lock screens; omitted modules default to [WidgetFrame.PLAIN]. */
+    val homeFrames: Map<Module, WidgetFrame> = emptyMap(),
+    val lockFrames: Map<Module, WidgetFrame> = emptyMap(),
 ) {
+    fun frameFor(screen: Screen, module: Module): WidgetFrame =
+        (if (screen == Screen.HOME) homeFrames else lockFrames)[module] ?: WidgetFrame.PLAIN
+
+    fun withFrame(screen: Screen, module: Module, frame: WidgetFrame): HomeStyle {
+        val current = if (screen == Screen.HOME) homeFrames else lockFrames
+        val next = if (frame == WidgetFrame.PLAIN) current - module else current + (module to frame)
+        return if (screen == Screen.HOME) copy(homeFrames = next) else copy(lockFrames = next)
+    }
     /** This style as [screen] shows it: on the lock screen, its own choices over the home screen's. */
     fun on(screen: Screen): HomeStyle = if (screen == Screen.HOME) this else copy(
         background = lock.background ?: background,
@@ -537,6 +552,7 @@ data class HomeStyle(
         weatherUnit = from.weatherUnit, calendarNamesOnLock = from.calendarNamesOnLock,
         rainAlert = from.rainAlert, rainAlertMinute = from.rainAlertMinute, rainAlertFrom = from.rainAlertFrom,
         hourCalmColor = from.hourCalmColor, hourDistractedColor = from.hourDistractedColor,
+        homeFrames = from.homeFrames, lockFrames = from.lockFrames,
     )
 
     /** The foot's buttons in order: as chosen, or as the older switches had them (mark, unlock, arrow, notes, emergency). */

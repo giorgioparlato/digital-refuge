@@ -77,7 +77,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.combinedClickable
 import app.bedtime.ui.quotes.rememberQuoteActions
-import app.bedtime.ui.quotes.QuoteMenu
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -675,7 +674,7 @@ private fun MinimalHomeScreen(
             // Small, beside the clock, where you've asked and it fits.
             noteBeside = homeNote.beside,
             nowPlaying = nowPlaying?.takeIf { Modules.isOn(style, Screen.HOME, Module.NOW_PLAYING) }?.let { playing ->
-                { NowPlayingWidget(playing, style.palette().text, style.palette().faint, Modifier.padding(top = 20.dp), onOpen = { AppCatalog.launch(context, it) }) }
+                { NowPlayingWidget(playing, style.palette().text, style.palette().faint, Modifier, onOpen = { AppCatalog.launch(context, it) }) }
             },
             habits = habitsSlot(
                 style, Screen.HOME, habitList, habitMarks,
@@ -756,6 +755,16 @@ private fun MinimalHomeScreen(
                 habitShown = { id, shown -> scope.launch { repo.updateSettings { s -> s.copy(habits = s.habits.map { if (it.id == id) it.withShownOn(Screen.HOME, shown) else it }) } } },
                 openApp = breezy?.takeIf { module == Module.WEATHER }?.let { app -> { AppCatalog.launch(context, app) } },
                 hideEvent = { scope.launch { hideLineEvent(context, style) } },
+                quoteActions = if (module == Module.QUOTE) {
+                    QuoteSheetActions(
+                        favourite = shownQuote.text in settings.quotes.favourites,
+                        onFavourite = { quoteActions.favourite(shownQuote) },
+                        onAnother = { quoteOffset++ },
+                        onHideQuote = { quoteActions.hide(shownQuote) },
+                    )
+                } else {
+                    null
+                },
             ),
             onDismiss = { holding = null },
             notes = allNotes,
@@ -769,7 +778,7 @@ private fun MinimalHomeScreen(
         ScreenSheet(
             Screen.HOME,
             style,
-            Modules.of(style, Screen.HOME),
+            Modules.of(style, Screen.HOME).filter { app.bedtime.data.Features.moduleAllowed(settings, it.module) },
             sessionOwned = owner != null,
             onSwitch = { module, on ->
                 scope.launch {
@@ -1173,7 +1182,7 @@ private fun copy(context: Context, text: String) {
         ?.setPrimaryClip(android.content.ClipData.newPlainText("digital refuge", text))
 }
 
-/** The quote on the minimal screen: a tap moves on, as it always has; a long press offers to keep it or never see it again. */
+/** The quote on the minimal screen: a tap moves on, as it always has; a long press opens the quote sheet. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun HomeQuote(
@@ -1186,21 +1195,16 @@ private fun HomeQuote(
     onNext: () -> Unit,
     onWidget: (() -> Unit)? = null,
 ) {
-    Spacer(Modifier.height(if (preview) 20.dp else 28.dp))
-    var menu by remember { mutableStateOf(false) }
-    Box {
-        QuoteBlock(
-            quote,
-            style,
-            Modifier.clip(RoundedCornerShape(8.dp)).combinedClickable(
-                onClickLabel = "show another quote",
-                onLongClickLabel = "favourite or hide this quote",
-                onLongClick = { menu = true },
-                onClick = onNext,
-            ),
-        )
-        QuoteMenu(expanded = menu, onDismiss = { menu = false }, favourite = favourite, onFavourite = onFavourite, onHide = onHide, onAnother = onNext, onWidget = onWidget)
-    }
+    QuoteBlock(
+        quote,
+        style,
+        Modifier.clip(RoundedCornerShape(8.dp)).combinedClickable(
+            onClickLabel = "show another quote",
+            onLongClickLabel = "quote options",
+            onLongClick = { onWidget?.invoke() },
+            onClick = onNext,
+        ),
+    )
 }
 
 /** A search choice in words, for saying what already has a keyword. */

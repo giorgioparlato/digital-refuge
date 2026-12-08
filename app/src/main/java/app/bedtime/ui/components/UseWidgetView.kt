@@ -143,6 +143,6 @@ fun useWidgetSlot(
     onLongClick: (() -> Unit)?,
 ): (@Composable () -> Unit)? {
     if (states == null && (widget.look == UseLook.DOTS || today == null)) return null
-    return { UseWidgetView(widget, states, today, style, Modifier.padding(top = 12.dp), onClick, onLongClick) }
+    return { UseWidgetView(widget, states, today, style, Modifier, onClick, onLongClick) }
 }
 

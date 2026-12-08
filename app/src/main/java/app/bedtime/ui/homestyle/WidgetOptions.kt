@@ -97,6 +97,18 @@ sealed interface WidgetOption {
 }
 
 object WidgetOptions {
+    private fun frameOption(module: Module, style: HomeStyle, screen: Screen, change: (HomeStyle) -> Unit): WidgetOption {
+        val choices = buildList {
+            add("Plain" to app.bedtime.data.WidgetFrame.PLAIN)
+            add("Soft tint" to app.bedtime.data.WidgetFrame.SOFT_TINT)
+            add("Top & bottom" to app.bedtime.data.WidgetFrame.RULES)
+            if (module == Module.QUOTE) add("Left rule" to app.bedtime.data.WidgetFrame.LEFT_RULE)
+        }
+        return WidgetOption.Choice("Frame", choices, style.frameFor(screen, module)) {
+            change(style.withFrame(screen, module, it))
+        }
+    }
+
     /**
      * [module]'s options on [screen], in the one order every widget follows: what it shows, then its
      * size, then its colours, then what a tap or a hold does. [style] is as [screen] shows it, and each
@@ -176,6 +188,7 @@ object WidgetOptions {
             },
         )
         Module.QUOTE -> listOf(
+            frameOption(Module.QUOTE, style, screen, change),
             WidgetOption.Choice(
                 "A new one every",
                 listOf("Hour" to QuoteRefresh.HOURLY, "6 hours" to QuoteRefresh.SIX_HOURS, "Day" to QuoteRefresh.DAILY, "Week" to QuoteRefresh.WEEKLY),
@@ -240,6 +253,7 @@ object WidgetOptions {
                     // A line with nothing chosen would only say the distracting time; start it with both.
                     set(if (look == UseLook.LINE && !use.total && !use.distracting) use.copy(look = look, total = true, distracting = true) else use.copy(look = look))
                 },
+                frameOption(Module.HOURS, style, screen, change),
                 if (figures) WidgetOption.Switch("Time on the phone", "All of today, in any app", use.total) { set(use.copy(total = it)) } else null,
                 if (figures) WidgetOption.Switch("Time in distracting apps", "Today so far", use.distracting) { set(use.copy(distracting = it)) } else null,
                 WidgetOption.Switch("Unlocks", "How many times today; refuge counts them itself", use.unlocks) { set(use.copy(unlocks = it)) },
@@ -276,6 +290,7 @@ object WidgetOptions {
         }
         Module.HABITS -> listOfNotNull(
             WidgetOption.Choice("Look", listOf("A line each" to false, "Dots" to true), style.habitsDots) { change(style.copy(habitsDots = it)) },
+            frameOption(Module.HABITS, style, screen, change),
             WidgetOption.Choice("Show", listOf("The ones I choose" to false, "What today needs" to true), style.habitsDue) { change(style.copy(habitsDue = it)) },
             if (style.habitsDue) {
                 WidgetOption.Switch("Keep the done ones", "Off, each goes once it's done today", style.habitsKeepDone) { change(style.copy(habitsKeepDone = it)) }
@@ -300,8 +315,12 @@ object WidgetOptions {
             if (style.habitsDots) WidgetOption.Switch("Their words", "\"habits · 2 of 5\" after the dots", style.habitsLabel) { change(style.copy(habitsLabel = it)) } else null,
             WidgetOption.Link("Your habits: add, change or remove", Routes.HABITS),
         )
-        Module.GREETING, Module.DATE, Module.NOW_PLAYING -> emptyList()
-        Module.JOURNAL -> listOf(WidgetOption.Link("The microjournal's settings", Routes.QUICK_NOTES))
+        Module.GREETING, Module.DATE -> emptyList()
+        Module.NOW_PLAYING -> listOf(frameOption(Module.NOW_PLAYING, style, screen, change))
+        Module.JOURNAL -> listOf(
+            frameOption(Module.JOURNAL, style, screen, change),
+            WidgetOption.Link("The microjournal's settings", Routes.SETTINGS_JOURNAL),
+        )
     }
 }
 

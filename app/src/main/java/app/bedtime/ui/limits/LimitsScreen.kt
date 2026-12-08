@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -35,9 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.bedtime.ui.components.AddCircleButton
 import app.bedtime.ui.components.CardRadius
@@ -190,20 +189,19 @@ internal fun LimitCard(limit: AppLimit, today: UsageDay, todayDay: Long, onClick
                 Box(Modifier.fillMaxHeight().fillMaxWidth(tide).background(c.accent.copy(alpha = 0.16f)))
             }
         }
-        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
                     limit.name.ifBlank { "unnamed limit" },
-                    fontSize = 16.sp,
-                    lineHeight = 24.sp,
-                    fontWeight = FontWeight.Medium,
+                    style = MaterialTheme.typography.titleSmall,
                     color = c.textNormal,
                     modifier = Modifier.weight(1f),
                 )
-                Text(left, style = MaterialTheme.typography.bodyMedium, color = c.textNormal)
+                Spacer(Modifier.width(8.dp))
+                Text(left, style = MaterialTheme.typography.bodySmall, color = c.textNormal)
             }
-            Spacer(Modifier.height(2.dp))
-            Text(details, fontSize = 13.sp, lineHeight = 18.sp, color = c.textSoft)
+            Spacer(Modifier.height(3.dp))
+            Text(details, style = MaterialTheme.typography.bodySmall, color = c.textSoft)
         }
     }
 }

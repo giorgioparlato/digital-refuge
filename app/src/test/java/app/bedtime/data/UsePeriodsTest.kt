@@ -72,6 +72,22 @@ class UsePeriodsTest {
         val versus = UsePeriods.compareMonths(months, LocalDate.of(2026, 10, 1), Versus.LAST, elapsed = 10)!!
         assertEquals(10 * 3_600L, versus.total)
         assertEquals(10 * 600L, versus.distracting)
+
+        // Past month whose daily records are partial/expired falls back to UsageMonth totals and apps.
+        val sept = LocalDate.of(2026, 9, 1)
+        val septDates = UsePeriods.dates(UsePeriod.MONTH, sept)
+        val partialDays = mapOf(day(LocalDate.of(2026, 9, 30), mapOf(9 to 1_800L), unlocks = 20))
+        val keptSept = UsageMonth("2026-09", total = 30 * 3_600L, distracting = 30 * 900L, days = 30, apps = mapOf("com.yt" to 20_000L, "com.maps" to 10_000L))
+        val resolved = UsePeriods.monthTotals(partialDays, septDates, keptSept, inProgress = false)
+        assertEquals(30 * 3_600L, resolved.total)
+        assertEquals(30 * 900L, resolved.distracting)
+        assertNull(resolved.unlocks)
+        assertEquals(30, resolved.usedDays)
+        assertEquals(mapOf("com.yt" to 20_000L, "com.maps" to 10_000L), resolved.apps)
+
+        // Past month comparison also carries per-app baselines scaled to the compared days.
+        val cmp = UsePeriods.compareMonths(mapOf("2026-09" to keptSept), LocalDate.of(2026, 10, 1), Versus.LAST, elapsed = 30)!!
+        assertEquals(20_000L, cmp.apps["com.yt"])
     }
 
     @Test

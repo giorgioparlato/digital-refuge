@@ -194,15 +194,34 @@ internal fun PhoneStats(
     val dates = UsePeriods.dates(period, start)
     val inProgress = today in dates
     val elapsed = if (inProgress) dates.indexOf(today) + 1 else dates.size
-    val totals = UsePeriods.totals(use.days, dates, slotsByHour = period == UsePeriod.DAY)
+    val monthRecord = if (period == UsePeriod.MONTH) months[UseMonths.key(start.toEpochDay())] else null
+    val totals = if (period == UsePeriod.MONTH) {
+        UsePeriods.monthTotals(use.days, dates, monthRecord, inProgress)
+    } else {
+        UsePeriods.totals(use.days, dates, slotsByHour = period == UsePeriod.DAY)
+    }
+    // A week or a month opens with a day on average over its days so far (or kept days if using a partial month record).
+    val perDay = period != UsePeriod.DAY
+    val monthDays = if (period == UsePeriod.MONTH && !inProgress && monthRecord != null && monthRecord.days > 0 && totals.total == monthRecord.total) {
+        monthRecord.days
+    } else {
+        elapsed
+    }
+    val days = if (perDay) monthDays.coerceAtLeast(1) else 1
     val fromDays = when {
         versus == Versus.YEAR_AVG -> UsePeriods.yearAverage(months, start.year)
         versus == Versus.PICKED && picked == null -> null
         else -> UsePeriods.compare(use.days, period, start, versus, today, nowHour, picked)
     }
-    // Months beyond the days kept are compared from their totals; the outlines and apps still come from days, where kept.
-    val comparison: UseComparison? = if (period == UsePeriod.MONTH && (fromDays == null || versus != Versus.LAST)) {
-        UsePeriods.compareMonths(months, start, versus, elapsed)?.copy(unlocks = fromDays?.unlocks, slots = fromDays?.slots.orEmpty(), apps = fromDays?.apps.orEmpty()) ?: fromDays
+    // For months, prefer full month summaries over partial daily records (which only keep ~63 days).
+    val comparison: UseComparison? = if (period == UsePeriod.MONTH) {
+        UsePeriods.compareMonths(months, start, versus, days)?.let { cmp ->
+            cmp.copy(
+                unlocks = fromDays?.unlocks,
+                slots = fromDays?.slots.orEmpty(),
+                apps = cmp.apps.ifEmpty { fromDays?.apps.orEmpty() },
+            )
+        } ?: fromDays
     } else {
         fromDays
     }
@@ -211,9 +230,6 @@ internal fun PhoneStats(
     var weekWhole by rememberSaveable { mutableStateOf(true) }
     var weekGlance by rememberSaveable { mutableStateOf<Long?>(null) }
 
-    // A week or a month opens with a day on average over its days so far, against the same days before; a day with its own.
-    val perDay = period != UsePeriod.DAY
-    val days = if (perDay) elapsed.coerceAtLeast(1) else 1
     val so = if (period == UsePeriod.WEEK) "this week" else "this month"
     val month = period == UsePeriod.MONTH
     // The whole of it, for its size: the time and unlocks of every day so far, added up.
@@ -1440,7 +1456,7 @@ private fun MonthGlance(
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = c.textMuted, modifier = Modifier.padding(top = 2.dp))
                 Spacer(Modifier.height(14.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GlanceCard(UseWords.short(month.total), listOfNotNull("total", change(month.total, before?.total)).joinToString(" · "), c.textNormal, Modifier.weight(1f), compact = true)
+                    GlanceCard(UseWords.short(month.total), "total", c.textNormal, Modifier.weight(1f), compact = true)
                     GlanceCard(UseWords.short(all), listOfNotNull("a day", change(all, before?.perDay)).joinToString(" · "), c.textNormal, Modifier.weight(1f), compact = true)
                     GlanceCard(UseWords.short(distracting), listOfNotNull("distracting/d", change(distracting, before?.distractingPerDay)).joinToString(" · "), c.distracting, Modifier.weight(1f), compact = true)
                 }

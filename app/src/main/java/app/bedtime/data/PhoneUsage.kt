@@ -148,6 +148,15 @@ object PhoneUsage {
         usage.associate { it.day to UseDay(it.day, it.hourlyAll, it.hourly, it.distractingSeconds, unlocks = it.unlocks, unlockHours = it.unlockHours) }
 
     /**
+     * The cutoff epoch day between refuge's own records (kept up to and including this day) and
+     * Android's events (used strictly after it). Android's earliest retained day may be partial and
+     * later than [firstRequestedDay], so taking the later of the two preserves refuge's own days
+     * whenever Android's event history only covers recent days.
+     */
+    fun firstAndroidDay(earliestEventDay: Long, firstRequestedDay: Long): Long =
+        maxOf(earliestEventDay, firstRequestedDay - 1)
+
+    /**
      * Android's days where it has them whole (after the first day its records reach back to, which is
      * cut off), refuge's own for the rest.
      */

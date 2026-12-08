@@ -123,6 +123,30 @@ object UsePeriods {
     }
 
     /**
+     * Totals for a month: uses daily records ([days]) when they cover the month, and falls back to the
+     * kept/Android [month] summary when viewing a past month whose daily records are partial or expired.
+     * For past months where Android's raw event window (~10 days) didn't cover every day, prefers
+     * [month]'s full per-app breakdown when present so non-distracting apps aren't undercounted.
+     */
+    fun monthTotals(days: Map<Long, UseDay>, dates: List<LocalDate>, month: UsageMonth?, inProgress: Boolean): UseTotals {
+        val fromDays = totals(days, dates, slotsByHour = false)
+        if (inProgress || month == null) return fromDays
+        val allComplete = dates.all { days[it.toEpochDay()]?.complete == true }
+        val useMonthApps = !allComplete && month.apps.isNotEmpty()
+        val apps = if (useMonthApps) month.apps else fromDays.apps.ifEmpty { month.apps }
+        if (month.days > fromDays.usedDays && month.total > fromDays.total) {
+            return fromDays.copy(
+                total = month.total,
+                distracting = month.distracting,
+                unlocks = if (fromDays.usedDays >= dates.size) fromDays.unlocks else null,
+                apps = apps,
+                usedDays = month.days,
+            )
+        }
+        return if (useMonthApps) fromDays.copy(apps = apps) else fromDays
+    }
+
+    /**
      * The period beginning [start] against [versus]: each compared period taken as far as this one has
      * gone by [today] (and by [nowHour], for today), so a week in progress meets the same days of the
      * others; then averaged over those with any use. The outlines are the compared periods whole. Null
@@ -185,13 +209,16 @@ object UsePeriods {
 
     /**
      * Months against [versus] from the month totals alone, for when the days themselves are no longer
-     * kept: each compared month's daily average over [elapsed] days. No unlocks, outlines or apps.
+     * kept: each compared month's daily average over [elapsed] days, plus per-app totals where kept.
      */
     fun compareMonths(months: Map<String, UsageMonth>, start: LocalDate, versus: Versus, elapsed: Int): UseComparison? {
         val found = against(UsePeriod.MONTH, start, versus).mapNotNull { months["%04d-%02d".format(it.year, it.monthValue)] }.filter { it.days > 0 }
         if (found.isEmpty()) return null
         val n = found.size
-        return UseComparison(found.sumOf { it.total / it.days * elapsed } / n, found.sumOf { it.distracting / it.days * elapsed } / n, null, emptyList(), emptyMap())
+        val apps = found.flatMap { it.apps.keys }.toSet().associateWith { pkg ->
+            found.sumOf { (it.apps[pkg] ?: 0L) * elapsed / it.days } / n
+        }
+        return UseComparison(found.sumOf { it.total * elapsed / it.days } / n, found.sumOf { it.distracting * elapsed / it.days } / n, null, emptyList(), apps)
     }
 
     /**

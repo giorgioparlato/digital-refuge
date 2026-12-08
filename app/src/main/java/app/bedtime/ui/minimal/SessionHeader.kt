@@ -17,9 +17,11 @@ import app.bedtime.ui.components.WeatherIcons
 import app.bedtime.data.WeatherView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -42,6 +44,7 @@ import app.bedtime.data.Module
 import app.bedtime.data.Modules
 import app.bedtime.data.Screen
 import app.bedtime.data.Quote
+import app.bedtime.data.WidgetFrame
 import app.bedtime.data.credit
 import app.bedtime.ui.theme.AppFonts
 import androidx.compose.ui.text.font.FontStyle
@@ -223,14 +226,30 @@ internal fun SessionHeader(
                             .then(if (onCalendar != null || onHold != null) Modifier.tapAndHold("see the week ahead", onCalendar, hold(Module.EVENT)) else Modifier),
                     )
                 }
-                Module.HOURS -> hours?.let { Column(held(Module.HOURS)) { it() } }
-                Module.QUOTE -> quote?.let { Column(held(Module.QUOTE)) { it() } }
+                Module.HOURS -> hours?.let { Column(held(Module.HOURS).padding(top = 12.dp)) { it() } }
+                Module.QUOTE -> quote?.let { Column(held(Module.QUOTE).padding(top = 24.dp)) { it() } }
                 Module.HABITS -> if (habitsInList) habits?.let { Column(held(Module.HABITS).padding(top = 22.dp)) { it() } }
-                Module.NOW_PLAYING -> nowPlaying?.let { Column(held(Module.NOW_PLAYING)) { it() } }
+                Module.NOW_PLAYING -> nowPlaying?.let { Column(held(Module.NOW_PLAYING).padding(top = 20.dp)) { it() } }
                 Module.NOTE -> if (noteInList) note?.let { Column(held(Module.NOTE)) { it() } }
-                Module.JOURNAL -> journal?.invoke()
+                Module.JOURNAL -> journal?.let { Column(Modifier.padding(top = 12.dp)) { it() } }
             }
             if (!inlinePill && at == pillAfter && at >= besideHead) SessionPill(scheduleName, until, scheduleIcon, style, onClick = onSessionClick)
+    }
+    fun frameableSlot(m: Module): (@Composable () -> Unit)? = when (m) {
+        Module.HOURS -> hours
+        Module.QUOTE -> quote
+        Module.HABITS -> if (habitsInList) habits else null
+        Module.NOW_PLAYING -> nowPlaying
+        Module.JOURNAL -> journal
+        else -> null
+    }
+    fun isFrameable(m: Module): Boolean = m == Module.HOURS || m == Module.QUOTE || (m == Module.HABITS && habitsInList) || m == Module.NOW_PLAYING || m == Module.JOURNAL
+    fun holdMod(m: Module): Modifier = if (m == Module.JOURNAL) Modifier else held(m)
+    fun plainTopGap(m: Module) = when (m) {
+        Module.QUOTE -> 24.dp
+        Module.HABITS -> 22.dp
+        Module.NOW_PLAYING -> 20.dp
+        else -> 12.dp
     }
     Column {
         if (!inlinePill && pillAfter < 0) SessionPill(scheduleName, until, scheduleIcon, style, onClick = onSessionClick)
@@ -266,7 +285,110 @@ internal fun SessionHeader(
             }
             if (!inlinePill && pillAfter in 0 until besideHead) SessionPill(scheduleName, until, scheduleIcon, style, onClick = onSessionClick)
         }
-        modules.drop(besideHead).forEachIndexed { i, m -> one(besideHead + i, m) }
+        val tail = modules.drop(besideHead)
+        var i = 0
+        while (i < tail.size) {
+            val m = tail[i]
+            val at = besideHead + i
+            if (!isFrameable(m)) {
+                one(at, m)
+                i++
+                continue
+            }
+            val slot = frameableSlot(m)
+            if (slot == null) {
+                i++
+                continue
+            }
+            val frame = style.frameFor(screen, m)
+            if (frame == WidgetFrame.SOFT_TINT || frame == WidgetFrame.RULES) {
+                // Group consecutive visible widgets sharing Soft tint or Top & bottom rules into one cohesive block.
+                val run = mutableListOf(m to slot)
+                var j = i + 1
+                while (j < tail.size && isFrameable(tail[j])) {
+                    val nextSlot = frameableSlot(tail[j])
+                    if (nextSlot == null) {
+                        j++
+                        continue
+                    }
+                    if (style.frameFor(screen, tail[j]) != frame) break
+                    run.add(tail[j] to nextSlot)
+                    j++
+                }
+                Spacer(Modifier.height(16.dp))
+                if (frame == WidgetFrame.SOFT_TINT) {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(p.text.copy(alpha = 0.055f)),
+                    ) {
+                        run.forEachIndexed { idx, (mod, content) ->
+                            if (idx > 0) {
+                                Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp).height(1.dp).background(p.faint.copy(alpha = 0.16f)))
+                            }
+                            Column(holdMod(mod).fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp)) { content() }
+                        }
+                    }
+                } else {
+                    Column(Modifier.fillMaxWidth()) {
+                        Box(Modifier.fillMaxWidth().height(1.dp).background(p.faint.copy(alpha = 0.22f)))
+                        run.forEachIndexed { idx, (mod, content) ->
+                            if (idx > 0) {
+                                Box(Modifier.fillMaxWidth().height(1.dp).background(p.faint.copy(alpha = 0.22f)))
+                            }
+                            Column(holdMod(mod).fillMaxWidth().padding(vertical = 10.dp)) { content() }
+                        }
+                        Box(Modifier.fillMaxWidth().height(1.dp).background(p.faint.copy(alpha = 0.22f)))
+                    }
+                }
+                i = j
+            } else if (frame == WidgetFrame.LEFT_RULE) {
+                Spacer(Modifier.height(plainTopGap(m)))
+                FramedWidget(frame, style, holdMod(m)) { slot() }
+                i++
+            } else {
+                Column(holdMod(m).padding(top = plainTopGap(m))) { slot() }
+                i++
+            }
+        }
+    }
+}
+
+/** Wraps a single widget (such as the lock screen's bottom-anchored quote) in its chosen [WidgetFrame]. */
+@Composable
+internal fun FramedWidget(
+    frame: WidgetFrame,
+    style: HomeStyle,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val p = style.palette()
+    when (frame) {
+        WidgetFrame.PLAIN -> Column(modifier.fillMaxWidth()) { content() }
+        WidgetFrame.SOFT_TINT -> Column(
+            modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(p.text.copy(alpha = 0.055f))
+                .padding(horizontal = 14.dp, vertical = 11.dp),
+        ) { content() }
+        WidgetFrame.RULES -> Column(modifier.fillMaxWidth()) {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(p.faint.copy(alpha = 0.22f)))
+            Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) { content() }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(p.faint.copy(alpha = 0.22f)))
+        }
+        WidgetFrame.LEFT_RULE -> Row(modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+            Box(
+                Modifier
+                    .width(2.dp)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(p.accent.copy(alpha = 0.48f)),
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) { content() }
+        }
     }
 }
 

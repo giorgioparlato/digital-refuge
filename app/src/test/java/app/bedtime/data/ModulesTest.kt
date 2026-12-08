@@ -71,4 +71,22 @@ class ModulesTest {
         val quoteAtEnd = listOf(Module.CLOCK, Module.DATE, Module.HABITS, Module.QUOTE)
         assertTrue(Modules.quoteAtLockFoot(quoteAtEnd, style, hasHours = false, hasHabits = true, hasNowPlaying = false, hasNoteInList = false, hasJournal = false))
     }
+
+    @Test
+    fun widgetFramesAreIndependentPerScreenAndDefaultToPlain() {
+        val base = HomeStyle()
+        assertEquals(WidgetFrame.PLAIN, base.frameFor(Screen.HOME, Module.HABITS))
+        assertEquals(WidgetFrame.PLAIN, base.frameFor(Screen.LOCK, Module.QUOTE))
+
+        val homeTinted = base.withFrame(Screen.HOME, Module.HABITS, WidgetFrame.SOFT_TINT)
+        assertEquals(WidgetFrame.SOFT_TINT, homeTinted.frameFor(Screen.HOME, Module.HABITS))
+        assertEquals(WidgetFrame.PLAIN, homeTinted.frameFor(Screen.LOCK, Module.HABITS))
+
+        val lockRuled = homeTinted.withFrame(Screen.LOCK, Module.QUOTE, WidgetFrame.LEFT_RULE)
+        assertEquals(WidgetFrame.LEFT_RULE, lockRuled.frameFor(Screen.LOCK, Module.QUOTE))
+        assertEquals(WidgetFrame.PLAIN, lockRuled.frameFor(Screen.HOME, Module.QUOTE))
+
+        val reset = lockRuled.withFrame(Screen.HOME, Module.HABITS, WidgetFrame.PLAIN)
+        assertFalse(Module.HABITS in reset.homeFrames)
+    }
 }

@@ -68,7 +68,7 @@ private fun readAndroid(context: android.content.Context, count: Int, excluded: 
     val events = UsageReader.events(context, from - 2 * 3_600_000L, now)
     val earliest = events.minOfOrNull { it.at } ?: return null
     val earliestDay = Instant.ofEpochMilli(earliest).atZone(zone).toLocalDate().toEpochDay()
-    return PhoneUsage.fromEvents(events, from, now, zone, excluded, distracting) to minOf(earliestDay, firstDay - 1)
+    return PhoneUsage.fromEvents(events, from, now, zone, excluded, distracting) to PhoneUsage.firstAndroidDay(earliestDay, firstDay)
 }
 
 /**

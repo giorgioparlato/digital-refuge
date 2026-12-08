@@ -160,9 +160,8 @@ internal fun JournalWidget(style: HomeStyle, entry: app.bedtime.data.JournalEntr
         style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
         color = p.muted,
         modifier = Modifier
-            .padding(top = 12.dp)
             .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
             .combinedClickable(onClickLabel = "write in the microjournal", onLongClick = onHold, onClick = onTap)
-            .padding(vertical = 6.dp),
+            .padding(vertical = 4.dp),
     )
 }

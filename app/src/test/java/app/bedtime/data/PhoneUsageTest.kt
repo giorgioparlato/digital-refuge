@@ -69,6 +69,19 @@ class PhoneUsageTest {
         val merged = PhoneUsage.merge(android, own, firstAndroidDay = today - 1)
         assertEquals(listOf(1L, 2L, 100L), (today - 2..today).map { merged.getValue(it).total })
         assertEquals(own, PhoneUsage.merge(android, own, null))
+
+        // When Android only keeps recent events (e.g. last 10 days) while we asked for 63 days,
+        // firstAndroidDay must pick the later earliestEventDay so refuge's own older days are kept.
+        val requestedFirst = today - 62
+        val androidEarliest = today - 10
+        val cutoff = PhoneUsage.firstAndroidDay(earliestEventDay = androidEarliest, firstRequestedDay = requestedFirst)
+        assertEquals(androidEarliest, cutoff)
+        val fullOwn = (requestedFirst..today).associateWith { UseDay(it, all = mapOf(9 to 3600L)) }
+        val recentAndroid = (androidEarliest..today).associateWith { UseDay(it, all = mapOf(9 to 4000L)) }
+        val keptAll = PhoneUsage.merge(recentAndroid, fullOwn, cutoff)
+        assertEquals(63, keptAll.size)
+        assertEquals(3600L, keptAll.getValue(today - 20).total)
+        assertEquals(4000L, keptAll.getValue(today - 5).total)
     }
 
     @Test

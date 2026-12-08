@@ -64,10 +64,13 @@ object LookBacks {
         habits: List<Habit>,
         marks: Map<String, Map<Long, Int>>,
         zone: ZoneId,
+        nowMillis: Long? = null,
     ): LookBack {
         fun millis(d: LocalDate) = d.atStartOfDay(zone).toInstant().toEpochMilli()
-        fun sessions(from: LocalDate) = history.filter { it.start >= millis(from) && it.start < millis(from.plusDays(7)) }
-        fun minutes(logs: List<SessionLog>) = logs.sumOf { ((it.endedEarlyAt ?: it.end) - it.start).coerceAtLeast(0L) } / 60_000
+        val endMs = millis(start.plusDays(7))
+        val cutoff = nowMillis?.let { minOf(it, endMs) } ?: endMs
+        fun sessions(from: LocalDate) = history.filter { it.start >= millis(from) && it.start < millis(from.plusDays(7)) && it.start <= cutoff }
+        fun minutes(logs: List<SessionLog>, cap: Long) = logs.sumOf { ((it.endedEarlyAt ?: it.end).coerceAtMost(cap) - it.start).coerceAtLeast(0L) } / 60_000
         fun week(from: LocalDate) = (0L..6L).mapNotNull { days[from.toEpochDay() + it] }
         fun sum(list: List<UseDay>, of: (UseDay) -> Long) = list.takeIf { w -> w.any { it.total > 0 } }?.sumOf(of)
 
@@ -75,8 +78,7 @@ object LookBacks {
         val before = start.minusWeeks(1)
         val use = week(start)
         val useBefore = week(before)
-        val endMs = millis(start.plusDays(7))
-        val finished = now.filter { (it.endedEarlyAt ?: it.end) <= endMs }
+        val finished = now.filter { (it.endedEarlyAt ?: it.end) <= cutoff }
         val top = use.flatMap { it.apps.entries }.filter { it.key in distractingApps }
             .groupBy({ it.key }, { it.value }).mapValues { it.value.sum() }.maxByOrNull { it.value }?.toPair()
         val habitDays = (0L..6L).map { start.toEpochDay() + it }
@@ -85,8 +87,8 @@ object LookBacks {
         }
         return LookBack(
             weekStart = start,
-            refugeMinutes = minutes(now),
-            refugeMinutesBefore = minutes(sessions(before)),
+            refugeMinutes = minutes(now, cutoff),
+            refugeMinutesBefore = minutes(sessions(before), millis(start)),
             finished = finished.size,
             kept = finished.count { it.escapes == 0 },
             escapes = now.sumOf { it.escapes },

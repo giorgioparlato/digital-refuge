@@ -145,7 +145,7 @@ fun StatsScreen(
     val now = LocalDateTime.now()
     val weekStart = LookBacks.weekStart(now)
     val lookBack = settings?.takeIf { s -> LookBacks.fresh(now) && s.lookBackPutAway != weekStart.toEpochDay() }?.let { s ->
-        LookBacks.of(weekStart, history, use.days, s.distractingApps, habits, habitMarks, zone)
+        LookBacks.of(weekStart, history, use.days, s.distractingApps, habits, habitMarks, zone, nowMillis = System.currentTimeMillis())
     }
     val todayEpoch = HourlyUse.today(zone)
     val is24h = app.bedtime.ui.is24Hour(context)

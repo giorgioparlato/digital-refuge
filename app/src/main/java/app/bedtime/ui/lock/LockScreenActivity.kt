@@ -454,6 +454,8 @@ private fun LockScreen(
     }
     var holding by remember { mutableStateOf<Module?>(null) }
     var screenSheet by remember { mutableStateOf(false) }
+    var quoteOffset by remember { mutableStateOf(0) }
+    val quoteActions = app.bedtime.ui.quotes.rememberQuoteActions()
     if (screenSheet) {
         // Switching a widget from here asks for the usual unlock first, then locks again.
         val sessions = state?.active.orEmpty().map { it.start to it.schedule }
@@ -462,7 +464,7 @@ private fun LockScreen(
         app.bedtime.ui.minimal.ScreenSheet(
             Screen.LOCK,
             shown,
-            Modules.of(shown, Screen.LOCK),
+            Modules.of(shown, Screen.LOCK).filter { app.bedtime.data.Features.moduleAllowed(settings, it.module) },
             sessionOwned = owner != null,
             onSwitch = { module, on ->
                 onConfirmed {
@@ -530,6 +532,17 @@ private fun LockScreen(
                 habitShown = { id, shown -> onConfirmed { scope.launch { repo.updateSettings { s -> s.copy(habits = s.habits.map { if (it.id == id) it.withShownOn(Screen.LOCK, shown) else it }) } } } },
                 openApp = breezy?.takeIf { module == Module.WEATHER }?.let { app -> { onOpenApp(app) } },
                 hideEvent = { onConfirmed { scope.launch { app.bedtime.ui.minimal.hideLineEvent(context, lockStyle) } } },
+                quoteActions = if (module == Module.QUOTE) {
+                    val shownQuote = Quotes.forPeriod(LocalDateTime.now(), lockStyle.quoteRefresh, quoteOffset, settings.quotes)
+                    app.bedtime.ui.minimal.QuoteSheetActions(
+                        favourite = shownQuote.text in settings.quotes.favourites,
+                        onFavourite = { onConfirmed { quoteActions.favourite(shownQuote) } },
+                        onAnother = { quoteOffset++ },
+                        onHideQuote = { onConfirmed { quoteActions.hide(shownQuote) } },
+                    )
+                } else {
+                    null
+                },
             ),
             onDismiss = { holding = null },
             notes = allNotes,
@@ -614,7 +627,7 @@ private fun LockScreen(
         onHideTimer = app.bedtime.data.Timers::hide,
         scheduleName = occurrence?.schedule?.name,
         scheduleIcon = occurrence?.schedule?.icon,
-        nowPlaying = nowPlaying?.let { playing -> { NowPlayingWidget(playing, style.palette().text, style.palette().faint, Modifier.padding(top = 20.dp), onOpen = onOpenApp) } },
+        nowPlaying = nowPlaying?.let { playing -> { NowPlayingWidget(playing, style.palette().text, style.palette().faint, Modifier, onOpen = onOpenApp) } },
         onWidgetHold = { holding = it },
         onScreenHold = { screenSheet = true },
         // Ticking, or saving what was typed, asks for the usual unlock, then locks again; a tap on the title opens it after unlocking.
@@ -644,7 +657,7 @@ private fun LockScreen(
         onDoubleTap = style.lockGestures[Swipe.DOUBLE_TAP]?.let { action -> { runAction(action) } },
         onClockDoubleTap = (style.lockGestures[Swipe.CLOCK_DOUBLE_TAP] ?: style.lockGestures[Swipe.DOUBLE_TAP])?.let { action -> { runAction(action) } },
         onShade = { BlockingState.globalAction(context, AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS) },
-        quote = Quotes.forPeriod(now, style.quoteRefresh, prefs = settings.quotes),
+        quote = Quotes.forPeriod(now, style.quoteRefresh, quoteOffset, prefs = settings.quotes),
         calendar = rememberCalendarLine(style, now, onLockScreen = true),
         onCalendar = { scope.launch { week = loadCalendarWeek(context, LocalDateTime.now()) } },
         // The distraction tracker's tap: today's detail right here, as at home; only the statistics ask for the unlock.
@@ -815,12 +828,7 @@ internal fun LockScreenContent(
                     onClockDoubleTap = onClockDoubleTap,
                     onSessionClick = onOpenFocus,
                     hours = useWidgetSlot(style.useWidgetFor(Screen.LOCK), hours, useToday, style, onHours, onWidgetHold?.let { { it(Module.HOURS) } }),
-                    quote = quote?.takeIf { !quoteAtFoot }?.let { q ->
-                        {
-                            Spacer(Modifier.height(24.dp))
-                            QuoteBlock(q, style)
-                        }
-                    },
+                    quote = quote?.takeIf { !quoteAtFoot }?.let { q -> { QuoteBlock(q, style) } },
                 )
                 val nowMillis = now.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
                 timers.forEach { end -> key(end) { TimerLine(end, nowMillis, style) { onHideTimer(end) } } }
@@ -831,8 +839,21 @@ internal fun LockScreenContent(
             // from the top, take as much as they need, going over the quote when there are many.
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (quote != null && quoteAtFoot && replying == null) {
-                    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-                        QuoteBlock(quote, style)
+                    Column(
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .then(
+                                if (onWidgetHold == null) {
+                                    Modifier
+                                } else {
+                                    Modifier.pointerInput(Module.QUOTE) { detectTapGestures(onLongPress = { onWidgetHold(Module.QUOTE) }) }
+                                },
+                            ),
+                    ) {
+                        app.bedtime.ui.minimal.FramedWidget(style.frameFor(Screen.LOCK, Module.QUOTE), style) {
+                            QuoteBlock(quote, style)
+                        }
                         Spacer(Modifier.height(40.dp))
                     }
                 }
