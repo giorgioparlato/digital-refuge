@@ -149,7 +149,17 @@ private fun HabitLine(habit: Habit, marks: Map<Long, Int>, today: Long, text: Co
                 Modifier
                     .size(26.dp)
                     .clip(CircleShape)
-                    .then(if (isToday) Modifier.clickable(onClickLabel = "mark ${habit.name} today", onClick = onTap) else Modifier),
+                    .then(
+                        if (isToday) {
+                            Modifier.combinedClickable(
+                                onClickLabel = "mark ${habit.name} today",
+                                onLongClick = onHold,
+                                onClick = onTap,
+                            )
+                        } else {
+                            Modifier
+                        },
+                    ),
                 contentAlignment = Alignment.Center,
             ) { HabitDot(Habits.day(habit, marks, day), isToday, text, accent, 11) }
         }

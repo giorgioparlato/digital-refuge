@@ -27,7 +27,8 @@ import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.Looper
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -230,8 +231,16 @@ private fun showOutputSwitcher(context: Context, app: String) {
 }
 
 /** A quiet line: the title over its artist and where it's heard; like, if the app has one, previous, play or pause, next. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun NowPlayingWidget(now: NowPlaying, text: Color, faint: Color, modifier: Modifier = Modifier, onOpen: ((String) -> Unit)? = null) {
+fun NowPlayingWidget(
+    now: NowPlaying,
+    text: Color,
+    faint: Color,
+    modifier: Modifier = Modifier,
+    onOpen: ((String) -> Unit)? = null,
+    onHold: (() -> Unit)? = null,
+) {
     val scope = rememberCoroutineScope()
     val offset = remember(now.key) { Animatable(0f) }
     val dismiss = { NowPlayingDismissal.track.value = now.key }
@@ -261,9 +270,21 @@ fun NowPlayingWidget(now: NowPlaying, text: Color, faint: Color, modifier: Modif
             },
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val canOpen = onOpen != null && now.app.isNotEmpty()
         Column(
             Modifier.weight(1f).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
-                .then(if (onOpen != null && now.app.isNotEmpty()) Modifier.clickable(onClickLabel = "open the player") { onOpen(now.app) } else Modifier)
+                .then(
+                    if (canOpen || onHold != null) {
+                        Modifier.combinedClickable(
+                            onClickLabel = if (canOpen) "open the player" else null,
+                            onLongClickLabel = if (onHold != null) "now playing options" else null,
+                            onClick = { if (canOpen) onOpen!!(now.app) },
+                            onLongClick = onHold,
+                        )
+                    } else {
+                        Modifier
+                    },
+                )
                 .padding(end = 6.dp),
         ) {
             val line = androidx.compose.ui.text.buildAnnotatedString {
@@ -277,7 +298,13 @@ fun NowPlayingWidget(now: NowPlaying, text: Color, faint: Color, modifier: Modif
             VerbatimText(line, color = text, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             now.output?.let { out ->
                 Row(
-                    Modifier.padding(top = 2.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).clickable(onClickLabel = "play it somewhere else", onClick = now.pickOutput),
+                    Modifier.padding(top = 2.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+                        .combinedClickable(
+                            onClickLabel = "play it somewhere else",
+                            onLongClickLabel = if (onHold != null) "now playing options" else null,
+                            onClick = now.pickOutput,
+                            onLongClick = onHold,
+                        ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     val icon = when (out.where) {
@@ -291,20 +318,37 @@ fun NowPlayingWidget(now: NowPlaying, text: Color, faint: Color, modifier: Modif
             }
         }
         now.liked?.let { liked ->
-            MediaButton(if (liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder, if (liked) "unlike" else "like", if (liked) text else faint, now.like)
+            MediaButton(if (liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder, if (liked) "unlike" else "like", if (liked) text else faint, now.like, onHold)
         }
-        MediaButton(BedtimeIcons.Previous, "previous", faint, now.previous)
-        MediaButton(if (now.playing) BedtimeIcons.Pause else Icons.Default.PlayArrow, if (now.playing) "pause" else "play", text, now.toggle)
-        MediaButton(BedtimeIcons.Next, "next", faint, now.next)
-        Box(Modifier.size(28.dp).clip(CircleShape).clickable(onClickLabel = "close the player", onClick = dismiss), contentAlignment = Alignment.Center) {
+        MediaButton(BedtimeIcons.Previous, "previous", faint, now.previous, onHold)
+        MediaButton(if (now.playing) BedtimeIcons.Pause else Icons.Default.PlayArrow, if (now.playing) "pause" else "play", text, now.toggle, onHold)
+        MediaButton(BedtimeIcons.Next, "next", faint, now.next, onHold)
+        Box(
+            Modifier.size(28.dp).clip(CircleShape).combinedClickable(
+                onClickLabel = "close the player",
+                onLongClickLabel = if (onHold != null) "now playing options" else null,
+                onClick = dismiss,
+                onLongClick = onHold,
+            ),
+            contentAlignment = Alignment.Center,
+        ) {
             Icon(LineIcons.Close, contentDescription = "close the player", tint = faint.copy(alpha = 0.7f), modifier = Modifier.size(15.dp))
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MediaButton(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit) {
-    Box(Modifier.size(36.dp).clip(CircleShape).clickable(onClickLabel = label, onClick = onClick), contentAlignment = Alignment.Center) {
+private fun MediaButton(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit, onHold: (() -> Unit)? = null) {
+    Box(
+        Modifier.size(36.dp).clip(CircleShape).combinedClickable(
+            onClickLabel = label,
+            onLongClickLabel = if (onHold != null) "now playing options" else null,
+            onClick = onClick,
+            onLongClick = onHold,
+        ),
+        contentAlignment = Alignment.Center,
+    ) {
         Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(20.dp))
     }
 }

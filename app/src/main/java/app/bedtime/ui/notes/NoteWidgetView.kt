@@ -160,7 +160,11 @@ fun NoteWidgetView(
                         Modifier
                             .size((28 * textScale).dp)
                             .clip(RoundedCornerShape(6.dp))
-                            .clickable(onClickLabel = if (line.box) "untick" else "tick") { onToggle(line.index) },
+                            .combinedClickable(
+                                onClickLabel = if (line.box) "untick" else "tick",
+                                onLongClick = onHold,
+                                onClick = { onToggle(line.index) },
+                            ),
                         contentAlignment = Alignment.Center,
                     ) {
                         Box(

@@ -64,8 +64,8 @@ fun UseWidgetView(
     val small = MaterialTheme.typography.labelMedium
     val unlocks = today?.unlocks?.takeIf { widget.unlocks }?.let { UseWords.unlocks(it, widget.unlockBudget) }
     when (if (today == null) UseLook.DOTS else widget.look) {
-        UseLook.DOTS -> Column(modifier) {
-            if (states != null) HourDots(states, p.text, p.accent, calmColor = style.hourCalmColor, distractedColor = style.hourDistractedColor, onClick = onClick, onLongClick = onLongClick)
+        UseLook.DOTS -> Column(modifier.fillMaxWidth().then(tappable)) {
+            if (states != null) HourDots(states, p.text, p.accent, calmColor = style.hourCalmColor, distractedColor = style.hourDistractedColor)
             today?.let { UseWords.underDots(widget, it) }?.let { Text(it, style = small, color = p.faint, modifier = Modifier.padding(top = 2.dp)) }
         }
         UseLook.LINE -> Text(UseWords.line(widget, today!!), style = MaterialTheme.typography.bodyLarge, color = p.muted, modifier = modifier.fillMaxWidth().then(tappable).padding(vertical = 6.dp))

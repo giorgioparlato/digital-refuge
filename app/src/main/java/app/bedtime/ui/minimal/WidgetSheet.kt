@@ -35,10 +35,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.bedtime.data.AppFont
 import app.bedtime.data.HomeStyle
 import app.bedtime.data.Module
 import app.bedtime.data.Screen
@@ -49,6 +53,7 @@ import app.bedtime.ui.homestyle.HomePalette
 import app.bedtime.ui.homestyle.WidgetOption
 import app.bedtime.ui.homestyle.WidgetOptions
 import app.bedtime.ui.homestyle.palette
+import app.bedtime.ui.theme.AppFonts
 
 /** Quick actions on the currently shown quote, shown at the top of the Quote widget sheet. */
 class QuoteSheetActions(
@@ -237,13 +242,23 @@ internal fun WidgetSheetContent(
                             is WidgetOption.Choice<*> -> {
                                 @Suppress("UNCHECKED_CAST")
                                 val choice = option as WidgetOption.Choice<Any?>
+                                val context = LocalContext.current
                                 Label(choice.label, p)
                                 FlowRow(
                                     Modifier.padding(horizontal = 20.dp),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    choice.options.forEach { (name, value) -> Chip(name, value == choice.selected, p) { choice.pick(value) } }
+                                    choice.options.forEach { (name, value) ->
+                                        val font = value as? AppFont
+                                        Chip(
+                                            name,
+                                            value == choice.selected,
+                                            p,
+                                            fontFamily = font?.let { AppFonts.family(context, it) },
+                                            fontStyle = font?.let { AppFonts.quoteStyle(it) },
+                                        ) { choice.pick(value) }
+                                    }
                                 }
                                 Spacer(Modifier.height(8.dp))
                             }
@@ -538,7 +553,15 @@ private fun Ticked(label: String, on: Boolean, p: HomePalette, enabled: Boolean 
 }
 
 @Composable
-private fun Chip(label: String, selected: Boolean, p: HomePalette, verbatim: Boolean = false, onClick: () -> Unit) {
+private fun Chip(
+    label: String,
+    selected: Boolean,
+    p: HomePalette,
+    verbatim: Boolean = false,
+    fontFamily: FontFamily? = null,
+    fontStyle: FontStyle? = null,
+    onClick: () -> Unit,
+) {
     val shape = RoundedCornerShape(99.dp)
     val mod = Modifier
         .clip(shape)
@@ -547,10 +570,18 @@ private fun Chip(label: String, selected: Boolean, p: HomePalette, verbatim: Boo
         .clickable(onClick = onClick)
         .padding(horizontal = 12.dp, vertical = 7.dp)
     val color = if (selected) p.text else p.faint
-    if (verbatim) {
-        VerbatimText(label, style = MaterialTheme.typography.labelLarge, color = color, modifier = mod)
+    val textStyle = if (fontFamily != null || fontStyle != null) {
+        MaterialTheme.typography.labelLarge.copy(
+            fontFamily = fontFamily ?: MaterialTheme.typography.labelLarge.fontFamily,
+            fontStyle = fontStyle ?: MaterialTheme.typography.labelLarge.fontStyle,
+        )
     } else {
-        Text(label, style = MaterialTheme.typography.labelLarge, color = color, modifier = mod)
+        MaterialTheme.typography.labelLarge
+    }
+    if (verbatim) {
+        VerbatimText(label, style = textStyle, color = color, modifier = mod)
+    } else {
+        Text(label, style = textStyle, color = color, modifier = mod)
     }
 }
 

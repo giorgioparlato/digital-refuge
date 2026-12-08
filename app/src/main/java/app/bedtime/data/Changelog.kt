@@ -13,6 +13,16 @@ data class ChangelogEntry(val versionCode: Int, val versionName: String, val lin
 object Changelog {
     val entries: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            115,
+            "0.9.69",
+            listOf(
+                "Long-pressing the quote now lets you pick its font right in place, with each chip previewing its own typeface.",
+                "Fixed long-press on the music player (on both home and lock screens) and made long-press and tap areas consistent across habits' today dot, note checkboxes, distraction tracker dots, microjournal, and short quotes.",
+                "Home widgets now respect Choose features consistently, and the subtle mark above the app list hides when no ambient widgets are shown.",
+                "Whisper voice transcription now keeps the model warm for 60 seconds across back-to-back recordings and automatically unloads it when idle or under memory pressure.",
+            ),
+        ),
+        ChangelogEntry(
             114,
             "0.9.68",
             listOf(

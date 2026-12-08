@@ -627,7 +627,7 @@ private fun LockScreen(
         onHideTimer = app.bedtime.data.Timers::hide,
         scheduleName = occurrence?.schedule?.name,
         scheduleIcon = occurrence?.schedule?.icon,
-        nowPlaying = nowPlaying?.let { playing -> { NowPlayingWidget(playing, style.palette().text, style.palette().faint, Modifier, onOpen = onOpenApp) } },
+        nowPlaying = nowPlaying?.let { playing -> { NowPlayingWidget(playing, style.palette().text, style.palette().faint, Modifier, onOpen = onOpenApp, onHold = { holding = Module.NOW_PLAYING }) } },
         onWidgetHold = { holding = it },
         onScreenHold = { screenSheet = true },
         // Ticking, or saving what was typed, asks for the usual unlock, then locks again; a tap on the title opens it after unlocking.

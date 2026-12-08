@@ -2,6 +2,7 @@ package app.bedtime.ui.minimal
 
 import app.bedtime.data.Notes
 
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -105,7 +106,7 @@ internal fun habitsSlot(
                 "habits · all done for today",
                 style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
                 color = p.faint,
-                modifier = Modifier.combinedClickableHold(onOpenAll, onHold).padding(vertical = 4.dp),
+                modifier = Modifier.fillMaxWidth().combinedClickableHold(onOpenAll, onHold).padding(vertical = 4.dp),
             )
             return@ret
         }
@@ -160,6 +161,7 @@ internal fun JournalWidget(style: HomeStyle, entry: app.bedtime.data.JournalEntr
         style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
         color = p.muted,
         modifier = Modifier
+            .fillMaxWidth()
             .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
             .combinedClickable(onClickLabel = "write in the microjournal", onLongClick = onHold, onClick = onTap)
             .padding(vertical = 4.dp),

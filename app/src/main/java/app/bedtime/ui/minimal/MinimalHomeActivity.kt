@@ -667,6 +667,7 @@ private fun MinimalHomeScreen(
             ),
             onWidgetHold = { holding = it },
             onScreenHold = { screenSheet = true },
+            allowedModules = Module.entries.filter { app.bedtime.data.Features.moduleAllowed(settings, it) }.toSet(),
             note = homeNote.inList,
             journal = if (!Modules.isOn(style, Screen.HOME, Module.JOURNAL)) null else ({
                 JournalWidget(style, journalToday, onTap = { runCatching { context.startActivity(app.bedtime.MainActivity.intent(context, app.bedtime.Routes.JOURNAL_TODAY)) } }, onHold = { holding = Module.JOURNAL })
@@ -674,7 +675,7 @@ private fun MinimalHomeScreen(
             // Small, beside the clock, where you've asked and it fits.
             noteBeside = homeNote.beside,
             nowPlaying = nowPlaying?.takeIf { Modules.isOn(style, Screen.HOME, Module.NOW_PLAYING) }?.let { playing ->
-                { NowPlayingWidget(playing, style.palette().text, style.palette().faint, Modifier, onOpen = { AppCatalog.launch(context, it) }) }
+                { NowPlayingWidget(playing, style.palette().text, style.palette().faint, Modifier, onOpen = { AppCatalog.launch(context, it) }, onHold = { holding = Module.NOW_PLAYING }) }
             },
             habits = habitsSlot(
                 style, Screen.HOME, habitList, habitMarks,
@@ -934,6 +935,8 @@ internal fun MinimalHomeContent(
     notesShortcuts: List<Pair<String, () -> Unit>> = emptyList(),
     /** A long press on a widget: its own sheet, to hide or change it. */
     onWidgetHold: ((Module) -> Unit)? = null,
+    /** Modules enabled under Settings › Get started › Choose features. */
+    allowedModules: Set<Module> = Module.entries.toSet(),
     /** A long press on an empty spot: this screen's widgets, and the way to their settings. */
     onScreenHold: (() -> Unit)? = null,
     /** The session's mark on its pill. */
@@ -1003,9 +1006,10 @@ internal fun MinimalHomeContent(
                 .padding(bottom = 24.dp),
         ) {
             Spacer(Modifier.height(if (preview) 12.dp else style.topSpace.dp.dp))
+            val modules = Modules.shown(style, Screen.HOME).filter { it in allowedModules }
             SessionHeader(
                 now, scheduleName, until, style, calendar, onCalendar, weather, onWeather,
-                modules = Modules.shown(style, Screen.HOME),
+                modules = modules,
                 scheduleIcon = scheduleIcon,
                 hours = useWidgetSlot(style.useWidgetFor(Screen.HOME), hours, useToday, style, onHours, onWidgetHold?.let { { it(Module.HOURS) } }),
                 quote = quote?.let { q -> { HomeQuote(q, style, preview, quoteFavourite, onQuoteFavourite, onQuoteHide, onNextQuote, onWidgetHold?.let { { it(Module.QUOTE) } }) } },
@@ -1018,7 +1022,13 @@ internal fun MinimalHomeContent(
                 onClockDoubleTap = { onGesture(HomeGesture.CLOCK_DOUBLE_TAP) },
                 onSessionClick = onOpenFocus,
             )
-            val hasAmbientWidgets = hours != null || quote != null || habits != null || nowPlaying != null || note != null || journal != null
+            val hasAmbientWidgets =
+                (Module.HOURS in modules && (hours != null || (style.useWidgetFor(Screen.HOME).look != app.bedtime.data.UseLook.DOTS && useToday != null))) ||
+                    (Module.QUOTE in modules && quote != null) ||
+                    (Module.HABITS in modules && habits != null) ||
+                    (Module.NOW_PLAYING in modules && nowPlaying != null) ||
+                    (Module.NOTE in modules && note != null && noteBeside == null) ||
+                    (Module.JOURNAL in modules && journal != null)
             if (hasAmbientWidgets) {
                 Spacer(Modifier.height(if (preview) 16.dp else 24.dp))
                 Box(
@@ -1198,7 +1208,7 @@ private fun HomeQuote(
     QuoteBlock(
         quote,
         style,
-        Modifier.clip(RoundedCornerShape(8.dp)).combinedClickable(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).combinedClickable(
             onClickLabel = "show another quote",
             onLongClickLabel = "quote options",
             onLongClick = { onWidget?.invoke() },

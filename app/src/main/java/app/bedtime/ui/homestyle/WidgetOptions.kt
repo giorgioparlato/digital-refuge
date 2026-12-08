@@ -190,6 +190,13 @@ object WidgetOptions {
         Module.QUOTE -> listOf(
             frameOption(Module.QUOTE, style, screen, change),
             WidgetOption.Choice(
+                "Font",
+                app.bedtime.data.AppFont.entries
+                    .filter { it != app.bedtime.data.AppFont.CUSTOM || style.customFontName != null }
+                    .map { app.bedtime.ui.theme.AppFonts.label(it, style.customFontName) to it },
+                style.quoteFont,
+            ) { change(style.copy(quoteFont = it)) },
+            WidgetOption.Choice(
                 "A new one every",
                 listOf("Hour" to QuoteRefresh.HOURLY, "6 hours" to QuoteRefresh.SIX_HOURS, "Day" to QuoteRefresh.DAILY, "Week" to QuoteRefresh.WEEKLY),
                 style.quoteRefresh,

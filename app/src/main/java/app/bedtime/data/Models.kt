@@ -543,7 +543,7 @@ data class HomeStyle(
 
     /** What a widget's long-press sheet can change, taken from [from]; the rest stays as it is here. */
     fun sheetFields(from: HomeStyle): HomeStyle = copy(
-        weatherStyle = from.weatherStyle, lockWeatherStyle = from.lockWeatherStyle, clockSize = from.clockSize, quoteRefresh = from.quoteRefresh,
+        weatherStyle = from.weatherStyle, lockWeatherStyle = from.lockWeatherStyle, clockSize = from.clockSize, quoteRefresh = from.quoteRefresh, quoteFont = from.quoteFont,
         noteWidgetId = from.noteWidgetId, noteLines = from.noteLines, noteTextSize = from.noteTextSize, noteBackground = from.noteBackground,
         noteDarkText = from.noteDarkText, noteBesideClock = from.noteBesideClock, lockNoteBesideClock = from.lockNoteBesideClock,
         calendarIconWhenEmpty = from.calendarIconWhenEmpty, lockCalendarIconWhenEmpty = from.lockCalendarIconWhenEmpty,
