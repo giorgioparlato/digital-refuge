@@ -111,7 +111,7 @@ internal fun habitsSlot(
             return@ret
         }
         if (style.habitsDots) {
-            HabitsDots(shown, marks, today, p.text, p.faint, p.accent, Modifier, onOpenAll, onHold, label = style.habitsLabel)
+            HabitsDots(shown, marks, today, p.text, p.faint, p.accent, Modifier, onOpenAll, onHold, label = style.habitsLabel, dotColor = style.habitsColor)
             return@ret
         }
         // A set, tapped anywhere on its line: its steps, to tick each, and the way on to it.
@@ -122,6 +122,7 @@ internal fun habitsSlot(
             onTap = { h -> if (h.isSet) steps = h.id else onMark(h, today, Habits.tapped(h, marks[h.id]?.get(today) ?: 0)) },
             onOpen = { h -> if (h.isSet) steps = h.id else onOpen(h) },
             onHold = onHold,
+            dotColor = style.habitsColor,
         )
         shown.firstOrNull { it.id == steps }?.let { habit ->
             HomeSheetDialog({ steps = null }) {

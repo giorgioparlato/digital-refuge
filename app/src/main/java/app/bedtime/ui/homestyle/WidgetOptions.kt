@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import app.bedtime.Routes
 import app.bedtime.data.ClockSize
 import app.bedtime.data.Habit
+import app.bedtime.data.HabitsColor
 import app.bedtime.data.HabitsPlace
 import app.bedtime.data.HomeStyle
 import app.bedtime.data.Module
@@ -143,6 +144,9 @@ object WidgetOptions {
             ) { change(style.withWeatherStyle(screen, it)) },
             WidgetOption.Choice("In", listOf("Automatic" to TempUnit.AUTO, "°C" to TempUnit.CELSIUS, "°F" to TempUnit.FAHRENHEIT), style.weatherUnit) {
                 change(style.copy(weatherUnit = it))
+            },
+            WidgetOption.Colour("Tint", WeatherPresets, style.weatherColorFor(screen), automatic = "Text") {
+                change(style.withWeatherColor(screen, it))
             },
             // The rain alert, beside the weather it comes from; one alert, whichever screen's widget it's set from.
             WidgetOption.Switch("A rain alert", "A heads-up when rain is likely, with the chance and the time", style.rainAlert) {
@@ -298,6 +302,11 @@ object WidgetOptions {
         Module.HABITS -> listOfNotNull(
             WidgetOption.Choice("Look", listOf("A line each" to false, "Dots" to true), style.habitsDots) { change(style.copy(habitsDots = it)) },
             frameOption(Module.HABITS, style, screen, change),
+            WidgetOption.Choice(
+                "Colour",
+                listOf("Their own" to HabitsColor.HABIT, "Accent" to HabitsColor.ACCENT, "Text" to HabitsColor.TEXT),
+                style.habitsColor,
+            ) { change(style.copy(habitsColor = it)) },
             WidgetOption.Choice("Show", listOf("The ones I choose" to false, "What today needs" to true), style.habitsDue) { change(style.copy(habitsDue = it)) },
             if (style.habitsDue) {
                 WidgetOption.Switch("Keep the done ones", "Off, each goes once it's done today", style.habitsKeepDone) { change(style.copy(habitsKeepDone = it)) }

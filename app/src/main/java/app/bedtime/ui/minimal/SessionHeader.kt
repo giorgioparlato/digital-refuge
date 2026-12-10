@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -112,6 +113,7 @@ internal fun SessionHeader(
     }
     val context = LocalContext.current
     val p = style.palette()
+    val weatherTint = style.weatherColorFor(screen)?.let(::Color)
     val clock = style.clockSize.scale
     val clockShown = Module.CLOCK in modules
     val hasNow = weather != null && weather.temperature.isNotEmpty()
@@ -168,7 +170,7 @@ internal fun SessionHeader(
                     )
                     if (weather != null && hasNow && Module.WEATHER in modules) {
                         Spacer(Modifier.weight(1f))
-                        WeatherBeside(weather, style, onWeather, hold(Module.WEATHER))
+                        WeatherBeside(weather, style, onWeather, hold(Module.WEATHER), weatherTint)
                     }
                 }
                 Module.DATE -> Row(held(Module.DATE).padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -181,7 +183,7 @@ internal fun SessionHeader(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
-                    if (weather != null && detailOnDate) WeatherDetail(weather, style, onWeather, onWeatherHold = hold(Module.WEATHER))
+                    if (weather != null && detailOnDate) WeatherDetail(weather, style, onWeather, onWeatherHold = hold(Module.WEATHER), weatherTint = weatherTint)
                     if (inlinePill) {
                         SessionPill(
                             scheduleName,
@@ -198,11 +200,11 @@ internal fun SessionHeader(
                     val nowHere = hasNow && !clockShown
                     if (nowHere || (detail && !detailOnDate)) {
                         Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            if (nowHere) WeatherInline(weather, style, onWeather, hold(Module.WEATHER))
-                            if (detail && !detailOnDate) WeatherDetail(weather, style, onWeather, start = if (nowHere) 12.dp else 0.dp, onWeatherHold = hold(Module.WEATHER))
+                            if (nowHere) WeatherInline(weather, style, onWeather, hold(Module.WEATHER), weatherTint)
+                            if (detail && !detailOnDate) WeatherDetail(weather, style, onWeather, start = if (nowHere) 12.dp else 0.dp, onWeatherHold = hold(Module.WEATHER), weatherTint = weatherTint)
                         }
                     }
-                    if (weather.week.isNotEmpty()) WeatherWeek(weather, style, now, onWeather, hold(Module.WEATHER))
+                    if (weather.week.isNotEmpty()) WeatherWeek(weather, style, now, onWeather, hold(Module.WEATHER), weatherTint)
                 }
                 // Nothing coming today: a small calendar icon still opens the week ahead, unless you'd rather not.
                 Module.EVENT -> if (calendar == null && style.calendarIcon(screen) && (onCalendar != null || onHold != null)) {
@@ -458,8 +460,9 @@ private fun SessionPill(
 
 /** The sky and temperature on a line, for when the clock isn't there to sit beside. */
 @Composable
-private fun WeatherInline(weather: WeatherView, style: HomeStyle, onWeather: (() -> Unit)?, onWeatherHold: (() -> Unit)? = null) {
+private fun WeatherInline(weather: WeatherView, style: HomeStyle, onWeather: (() -> Unit)?, onWeatherHold: (() -> Unit)? = null, weatherTint: Color? = null) {
     val p = style.palette()
+    val tint = weatherTint ?: p.text
     Row(
         Modifier
             .clip(RoundedCornerShape(10.dp))
@@ -467,8 +470,8 @@ private fun WeatherInline(weather: WeatherView, style: HomeStyle, onWeather: (()
             .padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        weather.icon?.let { Icon(WeatherIcons.of(it), contentDescription = null, tint = p.text, modifier = Modifier.padding(end = 6.dp).size(22.dp)) }
-        Text(weather.temperature, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Normal, color = p.text, maxLines = 1)
+        weather.icon?.let { Icon(WeatherIcons.of(it), contentDescription = null, tint = tint, modifier = Modifier.padding(end = 6.dp).size(22.dp)) }
+        Text(weather.temperature, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Normal, color = tint, maxLines = 1)
     }
 }
 
@@ -499,8 +502,9 @@ internal fun QuoteBlock(quote: Quote, style: HomeStyle, modifier: Modifier = Mod
 
 /** The sky and temperature beside the clock, no taller than it; a tap opens the weather app. */
 @Composable
-private fun WeatherBeside(weather: WeatherView, style: HomeStyle, onWeather: (() -> Unit)?, onWeatherHold: (() -> Unit)? = null) {
+private fun WeatherBeside(weather: WeatherView, style: HomeStyle, onWeather: (() -> Unit)?, onWeatherHold: (() -> Unit)? = null, weatherTint: Color? = null) {
     val p = style.palette()
+    val tint = weatherTint ?: p.text
     val clock = style.clockSize.scale
     Column(
         Modifier
@@ -510,8 +514,8 @@ private fun WeatherBeside(weather: WeatherView, style: HomeStyle, onWeather: (()
             .padding(horizontal = 4.dp, vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        weather.icon?.let { Icon(WeatherIcons.of(it), contentDescription = null, tint = p.text, modifier = Modifier.size((32 * clock).coerceAtLeast(20f).dp)) }
-        Text(weather.temperature, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Normal, color = p.text, maxLines = 1)
+        weather.icon?.let { Icon(WeatherIcons.of(it), contentDescription = null, tint = tint, modifier = Modifier.size((32 * clock).coerceAtLeast(20f).dp)) }
+        Text(weather.temperature, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Normal, color = tint, maxLines = 1)
     }
 }
 
@@ -520,7 +524,7 @@ private fun WeatherBeside(weather: WeatherView, style: HomeStyle, onWeather: (()
  * two days as small skies with their highs.
  */
 @Composable
-private fun WeatherDetail(weather: WeatherView, style: HomeStyle, onWeather: (() -> Unit)?, start: androidx.compose.ui.unit.Dp = 12.dp, onWeatherHold: (() -> Unit)? = null) {
+private fun WeatherDetail(weather: WeatherView, style: HomeStyle, onWeather: (() -> Unit)?, start: androidx.compose.ui.unit.Dp = 12.dp, onWeatherHold: (() -> Unit)? = null, weatherTint: Color? = null) {
     val p = style.palette()
     Row(
         Modifier
@@ -534,7 +538,7 @@ private fun WeatherDetail(weather: WeatherView, style: HomeStyle, onWeather: (()
         (weather.condition ?: weather.range)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = p.faint, maxLines = 1) }
         weather.days.forEach { day ->
             Row(verticalAlignment = Alignment.CenterVertically) {
-                day.icon?.let { Icon(WeatherIcons.of(it), contentDescription = null, tint = p.muted, modifier = Modifier.padding(end = 3.dp).size(16.dp)) }
+                day.icon?.let { Icon(WeatherIcons.of(it), contentDescription = null, tint = weatherTint ?: p.muted, modifier = Modifier.padding(end = 3.dp).size(16.dp)) }
                 Text(day.high?.let { "$it°" }.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = p.faint)
             }
         }
@@ -543,8 +547,9 @@ private fun WeatherDetail(weather: WeatherView, style: HomeStyle, onWeather: (()
 
 /** Five days on a line of their own under the date: each day's name, its sky, and its high over its low. */
 @Composable
-private fun WeatherWeek(weather: WeatherView, style: HomeStyle, now: LocalDateTime, onWeather: (() -> Unit)?, onWeatherHold: (() -> Unit)? = null) {
+private fun WeatherWeek(weather: WeatherView, style: HomeStyle, now: LocalDateTime, onWeather: (() -> Unit)?, onWeatherHold: (() -> Unit)? = null, weatherTint: Color? = null) {
     val p = style.palette()
+    val iconTint = weatherTint ?: p.text
     Row(
         Modifier
             .fillMaxWidth()
@@ -562,7 +567,7 @@ private fun WeatherWeek(weather: WeatherView, style: HomeStyle, now: LocalDateTi
                     color = p.faint,
                 )
                 Box(Modifier.padding(vertical = 5.dp).size(22.dp), contentAlignment = Alignment.Center) {
-                    day.icon?.let { Icon(WeatherIcons.of(it), contentDescription = null, tint = p.text, modifier = Modifier.size(22.dp)) }
+                    day.icon?.let { Icon(WeatherIcons.of(it), contentDescription = null, tint = iconTint, modifier = Modifier.size(22.dp)) }
                 }
                 Text(day.high?.let { "$it°" }.orEmpty(), style = MaterialTheme.typography.labelLarge, color = p.text)
                 Text(day.low?.let { "$it°" }.orEmpty(), style = MaterialTheme.typography.labelMedium, color = p.faint)

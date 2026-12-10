@@ -13,6 +13,15 @@ data class ChangelogEntry(val versionCode: Int, val versionName: String, val lin
 object Changelog {
     val entries: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            116,
+            "0.9.70",
+            listOf(
+                "Added Pine as a default text colour and Forest as a default accent colour for crisp readability on Paper and Sand backgrounds.",
+                "The weather widget now has its own independent Tint option per screen (defaulting to Text), tinting the sky icons and current temperature right from its long-press sheet or widget settings.",
+                "The habits widget now has a per-screen Colour option (Their own, Accent, or Text) for both line and dot layouts.",
+            ),
+        ),
+        ChangelogEntry(
             115,
             "0.9.69",
             listOf(

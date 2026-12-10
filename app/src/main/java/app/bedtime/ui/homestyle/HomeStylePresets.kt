@@ -22,6 +22,7 @@ internal val TextPresets: List<Pair<String, Long>> = listOf(
     "White" to 0xFFFFFFFF,
     "Sage" to 0xFFB7D3C2,
     "Ink" to 0xFF2B2620,
+    "Pine" to 0xFF243E32,
     "Brown" to 0xFF593E22,
 )
 
@@ -40,11 +41,23 @@ internal val NotePresets: List<Pair<String, Long>> = listOf(
 internal val AccentPresets: List<Pair<String, Long>> = listOf(
     "Sage" to 0xFF86BC9F,
     "Bright green" to 0xFF4EC68E,
+    "Forest" to 0xFF2E6F52,
     "Cream" to 0xFFD7C0A3,
     "Amber" to 0xFFE0B243,
     "Sky" to 0xFF4DB2D1,
     "Rose" to 0xFFE47B8A,
     "Lavender" to 0xFFA99BEA,
+)
+
+/** Grounded sky tints for the weather widget, suited to both light paper and dark canvases. */
+internal val WeatherPresets: List<Pair<String, Long>> = listOf(
+    "Forest" to 0xFF2E6F52L,
+    "Sage" to 0xFF86BC9FL,
+    "Cobalt" to 0xFF3B668CL,
+    "Sky" to 0xFF4DB2D1L,
+    "Ochre" to 0xFFC48A2CL,
+    "Terracotta" to 0xFFB5533CL,
+    "Mist" to 0xFF6B7785L,
 )
 
 /** "#1D2621" or "1d2621" → opaque ARGB, or null if it isn't a 6-digit hex colour. */

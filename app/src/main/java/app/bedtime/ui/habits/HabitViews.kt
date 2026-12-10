@@ -78,9 +78,10 @@ fun HabitsWidget(
     onOpen: (Habit) -> Unit,
     /** A long press on a line: the widget's own sheet; without one, it opens the habit as a tap does. */
     onHold: (() -> Unit)? = null,
+    dotColor: app.bedtime.data.HabitsColor = app.bedtime.data.HabitsColor.HABIT,
 ) {
     Column(modifier.fillMaxWidth()) {
-        habits.forEach { habit -> HabitLine(habit, marks[habit.id].orEmpty(), today, text, faint, habit.tint(accent), { onTap(habit) }, { onOpen(habit) }, onHold) }
+        habits.forEach { habit -> HabitLine(habit, marks[habit.id].orEmpty(), today, text, faint, habit.widgetTint(accent, text, dotColor), { onTap(habit) }, { onOpen(habit) }, onHold) }
     }
 }
 
@@ -102,6 +103,7 @@ fun HabitsDots(
     onHold: (() -> Unit)? = null,
     /** "habits · 2 of 5" after the dots; off, the dots alone. */
     label: Boolean = true,
+    dotColor: app.bedtime.data.HabitsColor = app.bedtime.data.HabitsColor.HABIT,
 ) {
     val states = habits.map { Habits.day(it, marks[it.id].orEmpty(), today) }
     val done = states.count { it == HabitDay.DONE || it == HabitDay.MET }
@@ -115,10 +117,16 @@ fun HabitsDots(
     ) {
         // Wrapping onto a second row where there are more than fit, as beside the clock.
         FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            habits.zip(states).forEach { (habit, state) -> HabitDot(state, ringed = false, text = text, accent = habit.tint(accent), size = 14) }
+            habits.zip(states).forEach { (habit, state) -> HabitDot(state, ringed = false, text = text, accent = habit.widgetTint(accent, text, dotColor), size = 14) }
         }
         if (label) Text("habits · $done of ${habits.size}", style = MaterialTheme.typography.bodyMedium, color = faint, maxLines = 1, modifier = Modifier.padding(start = 8.dp))
     }
+}
+
+private fun Habit.widgetTint(accent: Color, text: Color, mode: app.bedtime.data.HabitsColor): Color = when (mode) {
+    app.bedtime.data.HabitsColor.HABIT -> tint(accent)
+    app.bedtime.data.HabitsColor.ACCENT -> accent
+    app.bedtime.data.HabitsColor.TEXT -> text
 }
 
 @OptIn(ExperimentalFoundationApi::class)

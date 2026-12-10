@@ -266,6 +266,7 @@ data class LockLook(
     val habitsKeepDone: Boolean? = null,
     val habitsLabel: Boolean? = null,
     val habitsPlace: HabitsPlace? = null,
+    val habitsColor: HabitsColor? = null,
 )
 
 /** A button at the home screen's foot. Unlock and emergency are always there in sessions; the rest are chosen. */
@@ -296,6 +297,10 @@ object FootButtons {
 /** Where the habits widget's dots sit: a row of their own, under the date, or beside the clock. */
 @Serializable
 enum class HabitsPlace { ROW, UNDER_DATE, BESIDE_CLOCK }
+
+/** What colour the habits widget uses for filled dots: each habit's own, the screen's accent, or its text colour. */
+@Serializable
+enum class HabitsColor { HABIT, ACCENT, TEXT }
 
 /** A lock-screen notification swiped aside: cleared, kept for later, marked read, quieted for a while, or answered. */
 @Serializable
@@ -358,6 +363,10 @@ data class HomeStyle(
     val lockWeatherStyle: WeatherStyle? = null,
     /** Celsius, Fahrenheit, or the usual one where the phone is set. */
     val weatherUnit: TempUnit = TempUnit.AUTO,
+    /** Independent weather widget tint on the home screen; null follows the screen's text colour. */
+    val weatherColor: Long? = null,
+    /** Independent weather widget tint on the lock screen; null follows the screen's text colour. */
+    val lockWeatherColor: Long? = null,
     /** A notification at [rainAlertMinute] when today's chance of rain reaches [rainAlertFrom] percent. */
     val rainAlert: Boolean = false,
     val rainAlertMinute: Int = 7 * 60 + 30,
@@ -429,6 +438,8 @@ data class HomeStyle(
     val habitsLabel: Boolean = true,
     /** Where the dots sit; under the date and beside the clock only where those are shown (beside, as the note can). */
     val habitsPlace: HabitsPlace = HabitsPlace.ROW,
+    /** What colour the habits widget uses for filled dots: each habit's own, the screen's accent, or its text colour. */
+    val habitsColor: HabitsColor = HabitsColor.HABIT,
     /** Room above the lock screen's clock; null takes the home screen's [topSpace]. */
     val lockTopSpace: TopSpace? = null,
     /** How the distraction tracker looks on the home screen, and on the lock screen (null: as on home). */
@@ -469,6 +480,7 @@ data class HomeStyle(
         habitsKeepDone = lock.habitsKeepDone ?: habitsKeepDone,
         habitsLabel = lock.habitsLabel ?: habitsLabel,
         habitsPlace = lock.habitsPlace ?: habitsPlace,
+        habitsColor = lock.habitsColor ?: habitsColor,
     )
 
     /**
@@ -502,6 +514,7 @@ data class HomeStyle(
                     habitsKeepDone = kept({ it.habitsKeepDone }, lock.habitsKeepDone),
                     habitsLabel = kept({ it.habitsLabel }, lock.habitsLabel),
                     habitsPlace = kept({ it.habitsPlace }, lock.habitsPlace),
+                    habitsColor = kept({ it.habitsColor }, lock.habitsColor),
                 ),
                 lockWeatherStyle = lockWeatherStyle ?: weatherStyle.takeIf { after.weatherStyle != weatherStyle },
                 lockTopSpace = lockTopSpace ?: topSpace.takeIf { after.topSpace != topSpace },
@@ -531,13 +544,14 @@ data class HomeStyle(
             habitsKeepDone = own({ it.habitsKeepDone }, lock.habitsKeepDone),
             habitsLabel = own({ it.habitsLabel }, lock.habitsLabel),
             habitsPlace = own({ it.habitsPlace }, lock.habitsPlace),
+            habitsColor = own({ it.habitsColor }, lock.habitsColor),
         )
         return after.copy(
             background = background, accent = accent, textColor = textColor, textSize = textSize, font = font, quoteFont = quoteFont,
             clockSize = clockSize, quoteRefresh = quoteRefresh, noteLines = noteLines, noteTextSize = noteTextSize,
             noteBackground = noteBackground, noteDarkText = noteDarkText, calendarTomorrow = calendarTomorrow, habitsDots = habitsDots,
             noteBesideShare = noteBesideShare, habitsDue = habitsDue, habitsKeepDone = habitsKeepDone, habitsLabel = habitsLabel,
-            habitsPlace = habitsPlace, lock = own,
+            habitsPlace = habitsPlace, habitsColor = habitsColor, lock = own,
         )
     }
 
@@ -548,8 +562,8 @@ data class HomeStyle(
         noteDarkText = from.noteDarkText, noteBesideClock = from.noteBesideClock, lockNoteBesideClock = from.lockNoteBesideClock,
         calendarIconWhenEmpty = from.calendarIconWhenEmpty, lockCalendarIconWhenEmpty = from.lockCalendarIconWhenEmpty,
         calendarTomorrow = from.calendarTomorrow, calendarOneLine = from.calendarOneLine, habitsDots = from.habitsDots, noteBesideShare = from.noteBesideShare,
-        habitsDue = from.habitsDue, habitsKeepDone = from.habitsKeepDone, habitsLabel = from.habitsLabel, habitsPlace = from.habitsPlace, useWidget = from.useWidget, lockUseWidget = from.lockUseWidget,
-        weatherUnit = from.weatherUnit, calendarNamesOnLock = from.calendarNamesOnLock,
+        habitsDue = from.habitsDue, habitsKeepDone = from.habitsKeepDone, habitsLabel = from.habitsLabel, habitsPlace = from.habitsPlace, habitsColor = from.habitsColor, useWidget = from.useWidget, lockUseWidget = from.lockUseWidget,
+        weatherUnit = from.weatherUnit, weatherColor = from.weatherColor, lockWeatherColor = from.lockWeatherColor, calendarNamesOnLock = from.calendarNamesOnLock,
         rainAlert = from.rainAlert, rainAlertMinute = from.rainAlertMinute, rainAlertFrom = from.rainAlertFrom,
         hourCalmColor = from.hourCalmColor, hourDistractedColor = from.hourDistractedColor,
         homeFrames = from.homeFrames, lockFrames = from.lockFrames,
@@ -567,6 +581,10 @@ data class HomeStyle(
     fun useWidgetFor(screen: Screen): UseWidget = if (screen == Screen.HOME) useWidget else lockUseWidget ?: useWidget
 
     fun withUseWidget(screen: Screen, widget: UseWidget): HomeStyle = if (screen == Screen.HOME) copy(useWidget = widget) else copy(lockUseWidget = widget)
+
+    fun weatherColorFor(screen: Screen): Long? = if (screen == Screen.HOME) weatherColor else lockWeatherColor
+
+    fun withWeatherColor(screen: Screen, color: Long?): HomeStyle = if (screen == Screen.HOME) copy(weatherColor = color) else copy(lockWeatherColor = color)
 
     fun weatherStyleFor(screen: Screen): WeatherStyle = if (screen == Screen.HOME) weatherStyle else lockWeatherStyle ?: weatherStyle
 
