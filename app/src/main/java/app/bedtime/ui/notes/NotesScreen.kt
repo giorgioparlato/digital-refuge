@@ -342,9 +342,11 @@ internal fun NotesContent(
     val titles = view == app.bedtime.data.NotesView.TITLES
     // The to-do first, then those pinned, then the rest, each part in the order you sort by.
     val shown = NoteShelf.labelled(NoteShelf.sorted(notes, sort), filter).filter { query.isEmpty() || it.text.contains(query, ignoreCase = true) }
-    // Cards can be dragged to a new place in your own order, with every note in view (no label or search).
+    // Notes can be dragged into your own order in any view (list, cards, or titles) when all notes are in view.
     val grid = androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState()
-    val canDrag = view == app.bedtime.data.NotesView.CARDS && sort == app.bedtime.data.NotesSort.CUSTOM && selected == null && filter == null && query.isEmpty()
+    val canDrag = selected == null && filter == null && query.isEmpty()
+    val verticalGapPx = with(androidx.compose.ui.platform.LocalDensity.current) { (if (titles) 6.dp else 10.dp).toPx() }
+    val twoColumns = view == app.bedtime.data.NotesView.CARDS
     // While one is dragged: the order as it stands, which card, and how far it's been moved.
     var dragOrder by remember { mutableStateOf<List<String>?>(null) }
     var dragging by remember { mutableStateOf<String?>(null) }
@@ -364,10 +366,10 @@ internal fun NotesContent(
                 .zIndex(if (lifted) 1f else 0f)
                 .graphicsLayer {
                     if (lifted) {
-                        translationX = dragBy.x
+                        translationX = if (twoColumns) dragBy.x else 0f
                         translationY = dragBy.y
-                        scaleX = 1.04f
-                        scaleY = 1.04f
+                        scaleX = 1.03f
+                        scaleY = 1.03f
                         shadowElevation = 12.dp.toPx()
                         shape = RoundedCornerShape(CardRadius)
                     }
@@ -396,7 +398,7 @@ internal fun NotesContent(
                             if (!canDrag) {
                                 Modifier
                             } else {
-                                Modifier.pointerInput(note.id) {
+                                Modifier.pointerInput(note.id, view) {
                                     awaitEachGesture {
                                         val down = awaitFirstDown(requireUnconsumed = false)
                                         awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
@@ -417,11 +419,24 @@ internal fun NotesContent(
                                             // The card under the dragged one's middle, in the same group, swaps places with it.
                                             val items = grid.layoutInfo.visibleItemsInfo
                                             val me = items.firstOrNull { it.key == note.id } ?: continue
-                                            val middle = androidx.compose.ui.geometry.Offset(me.offset.x + me.size.width / 2f, me.offset.y + me.size.height / 2f) + dragBy
+                                            val middle = androidx.compose.ui.geometry.Offset(
+                                                me.offset.x + me.size.width / 2f + (if (twoColumns) dragBy.x else 0f),
+                                                me.offset.y + me.size.height / 2f + dragBy.y,
+                                            )
                                             val over = items.firstOrNull { o ->
-                                                o.key != note.id &&
+                                                if (o.key == note.id) return@firstOrNull false
+                                                val sameCol = o.offset.x == me.offset.x
+                                                if (sameCol) {
+                                                    val overCenterY = o.offset.y + o.size.height / 2f
+                                                    if (o.offset.y > me.offset.y) {
+                                                        middle.y > overCenterY && middle.y <= o.offset.y + o.size.height
+                                                    } else {
+                                                        middle.y < overCenterY && middle.y >= o.offset.y
+                                                    }
+                                                } else {
                                                     middle.x >= o.offset.x && middle.x <= o.offset.x + o.size.width &&
-                                                    middle.y >= o.offset.y && middle.y <= o.offset.y + o.size.height
+                                                        middle.y >= o.offset.y && middle.y <= o.offset.y + o.size.height
+                                                }
                                             } ?: continue
                                             val target = latest.value.firstOrNull { it.id == over.key } ?: continue
                                             if (NoteShelf.rank(target) != NoteShelf.rank(note)) continue
@@ -430,8 +445,15 @@ internal fun NotesContent(
                                                 remove(note.id)
                                                 add(now.indexOf(target.id), note.id)
                                             }
-                                            // It takes the other's place, so it's moved by the difference to stay under your finger.
-                                            dragBy += androidx.compose.ui.geometry.Offset((me.offset.x - over.offset.x).toFloat(), (me.offset.y - over.offset.y).toFloat())
+                                            // Adjust by the actual layout shift so cards of different heights never oscillate.
+                                            val shiftX = (me.offset.x - over.offset.x).toFloat()
+                                            val shiftY = if (me.offset.x == over.offset.x) {
+                                                if (over.offset.y > me.offset.y) -(over.size.height + verticalGapPx)
+                                                else (me.offset.y - over.offset.y).toFloat()
+                                            } else {
+                                                (me.offset.y - over.offset.y).toFloat()
+                                            }
+                                            dragBy += androidx.compose.ui.geometry.Offset(shiftX, shiftY)
                                         }
                                         val after = dragOrder
                                         dragging = null
@@ -440,7 +462,10 @@ internal fun NotesContent(
                                                 dragOrder = null
                                                 menuFor = note.id
                                             }
-                                            after != null && after != before -> shelf.reorder(after)
+                                            after != null && after != before -> {
+                                                if (sort != app.bedtime.data.NotesSort.CUSTOM) onSort(app.bedtime.data.NotesSort.CUSTOM)
+                                                shelf.reorder(after)
+                                            }
                                             else -> dragOrder = null
                                         }
                                     }

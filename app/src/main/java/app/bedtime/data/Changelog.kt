@@ -13,6 +13,15 @@ data class ChangelogEntry(val versionCode: Int, val versionName: String, val lin
 object Changelog {
     val entries: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            117,
+            "0.9.71",
+            listOf(
+                "Fixed unlocking with fingerprint from screen off leaving a dark screen until you pressed the power button: digital refuge's lock screen now appears only when waking locked and steps aside while asleep.",
+                "The to-do note widget now keeps completed items hidden both when viewing and when tapping to write, placing your cursor at the end of open items.",
+                "You can now long-press and drag to reorder notes in List, Cards, and Titles views (automatically switching to Your order), with smoother swapping across notes of different heights.",
+            ),
+        ),
+        ChangelogEntry(
             116,
             "0.9.70",
             listOf(

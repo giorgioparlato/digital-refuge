@@ -37,8 +37,17 @@ internal class NoteSlots(val inList: (@Composable () -> Unit)?, val beside: (@Co
 internal fun noteSlots(style: HomeStyle, screen: Screen, note: Note?, onWrite: (Note, String) -> Unit, onHold: () -> Unit): NoteSlots {
     if (!Modules.isOn(style, screen, Module.NOTE)) return NoteSlots(null, null)
     // The to-do note's ticked items go down below the rest, dated, as in the note itself.
+    // Re-join open + done before toggling so line indices from the widget's open-only view always align.
     val toggle = { i: Int ->
-        note?.let { n -> onWrite(n, if (n.id == Notes.TODO_ID) app.bedtime.data.Todo.toggled(n.text, i, java.time.LocalDate.now()) else NoteWidget.toggled(n.text, i)) } ?: Unit
+        note?.let { n ->
+            val updated = if (n.id == Notes.TODO_ID) {
+                val (open, done) = app.bedtime.data.Todo.split(n.text)
+                app.bedtime.data.Todo.toggled(app.bedtime.data.Todo.join(open, done), i, java.time.LocalDate.now())
+            } else {
+                NoteWidget.toggled(n.text, i)
+            }
+            onWrite(n, updated)
+        } ?: Unit
     }
     val save = { written: String -> note?.let { onWrite(it, written) } ?: Unit }
     return NoteSlots(

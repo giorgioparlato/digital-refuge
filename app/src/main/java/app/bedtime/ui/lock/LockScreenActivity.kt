@@ -142,9 +142,18 @@ import java.time.LocalDateTime
  * It doesn't replace the system lock. A tap asks Android to unlock as usual (PIN, fingerprint…).
  */
 class LockScreenActivity : ComponentActivity() {
-    private val unlocked = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) = finish()
+    private val screenEvents = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_USER_PRESENT) {
+                BlockingState.service?.noticedUnlock(this@LockScreenActivity)
+            }
+            // Leave on unlock OR when the screen turns off so keyguard is never occluded while asleep
+            // (occluding keyguard while screen is off breaks native screen-off fingerprint wake).
+            closeQuietly()
+        }
     }
+
+    private var receiverRegistered = false
 
     /** Black and at the lowest brightness: "screen off" from here, as the phone is already locked. */
     private val blackout = mutableStateOf(false)
@@ -154,6 +163,12 @@ class LockScreenActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Already unlocked (e.g. fast fingerprint unlock right as the screen woke): exit immediately.
+        if (!getSystemService(KeyguardManager::class.java).isKeyguardLocked) {
+            BlockingState.service?.noticedUnlock(this)
+            closeQuietly()
+            return
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
         } else {
@@ -164,7 +179,12 @@ class LockScreenActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this) { /* Stay; unlocking is the way out. */ }
         // Android's lock-screen privacy may have changed since the notifications were last read.
         LockNotifications.refresh()
-        ContextCompat.registerReceiver(this, unlocked, IntentFilter(Intent.ACTION_USER_PRESENT), ContextCompat.RECEIVER_NOT_EXPORTED)
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_USER_PRESENT)
+            addAction(Intent.ACTION_SCREEN_OFF)
+        }
+        ContextCompat.registerReceiver(this, screenEvents, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        receiverRegistered = true
         // Looked at often while it's in front: Android's own "unlocked" listener needs a permission only
         // system apps get (asking for it anyway crashed the app), and USER_PRESENT alone isn't reliable.
         lifecycleScope.launch {
@@ -183,7 +203,7 @@ class LockScreenActivity : ComponentActivity() {
                         onOpenApp = ::openApp,
                         onOpenNotification = ::openNotification,
                         onAct = ::act,
-                        onFinish = ::finish,
+                        onFinish = ::closeQuietly,
                         onLightBackground = ::useLightSystemBars,
                         onScreenOff = ::screenOff,
                         onConfirmed = ::unlockActLock,
@@ -204,6 +224,11 @@ class LockScreenActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        leaveIfUnlocked()
+    }
+
     /**
      * Leaves as soon as the phone is unlocked (fingerprint, PIN, no lock set, or still inside the lock
      * delay). Checked continuously, not only on the "unlocked" broadcast: that can arrive before this
@@ -215,19 +240,34 @@ class LockScreenActivity : ComponentActivity() {
         if (!getSystemService(KeyguardManager::class.java).isKeyguardLocked) {
             // In front as it goes, so it can open "why?" itself.
             BlockingState.service?.noticedUnlock(this)
-            finish()
+            closeQuietly()
+        }
+    }
+
+    private fun closeQuietly() {
+        if (blackout.value) wake()
+        if (isFinishing) return
+        finishAndRemoveTask()
+        @Suppress("DEPRECATION")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+        } else {
+            overridePendingTransition(0, 0)
         }
     }
 
     override fun onDestroy() {
-        unregisterReceiver(unlocked)
+        if (receiverRegistered) {
+            unregisterReceiver(screenEvents)
+            receiverRegistered = false
+        }
         super.onDestroy()
     }
 
     private fun openPhone() {
         val keyguard = getSystemService(KeyguardManager::class.java)
         if (!keyguard.isKeyguardLocked) {
-            finish()
+            closeQuietly()
             return
         }
         keyguard.requestDismissKeyguard(
@@ -235,11 +275,11 @@ class LockScreenActivity : ComponentActivity() {
             object : KeyguardManager.KeyguardDismissCallback() {
                 override fun onDismissSucceeded() {
                     BlockingState.service?.noticedUnlock(this@LockScreenActivity)
-                    finish()
+                    closeQuietly()
                 }
 
                 // Nothing left to dismiss: never leave this screen stuck in front.
-                override fun onDismissError() = finish()
+                override fun onDismissError() = closeQuietly()
             },
         )
     }

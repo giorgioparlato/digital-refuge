@@ -168,11 +168,14 @@ class BlockerService : AccessibilityService() {
                 if (AutoBackup.due(settings, System.currentTimeMillis())) releaseScope.launch { AutoBackup.write(applicationContext) }
                 runClock.stop()
                 nudgeJob?.cancel()
-                showLockScreen()
                 return
             }
-            // A phone without a lock: on is in.
-            if (intent.action == Intent.ACTION_SCREEN_ON) ensureRun()
+            // A phone without a lock: on is in; locked, bring our lock screen up now rather than while
+            // the screen is off (occluding keyguard while off breaks screen-off fingerprint wake).
+            if (intent.action == Intent.ACTION_SCREEN_ON) {
+                ensureRun()
+                showLockScreen()
+            }
             // Back in, so whatever is in front starts counting again (and may be due its pause).
             if (intent.action == Intent.ACTION_USER_PRESENT) {
                 lastPackage?.let(::settle)
@@ -380,10 +383,14 @@ class BlockerService : AccessibilityService() {
     }
 
     /**
-     * Screen just went off: put the clock over the lock screen for next time, mid-session, or always
-     * when digital refuge is your launcher and you asked for it.
+     * Screen just woke while still locked: put the clock over the lock screen, mid-session, or always
+     * when digital refuge is your launcher and you asked for it. Launching only when waking locked (not
+     * on SCREEN_OFF) keeps Android's keyguard un-occluded while asleep so screen-off fingerprint unlock
+     * wakes straight to the unlocked screen.
      */
     private fun showLockScreen() {
+        val keyguard = getSystemService(KeyguardManager::class.java)
+        if (keyguard?.isKeyguardLocked != true) return
         val inSession = state?.isActive == true && settings.homeStyle.lockScreen
         val always = settings.homeScreen && settings.homeStyle.lockAlways
         if (!inSession && !always) return

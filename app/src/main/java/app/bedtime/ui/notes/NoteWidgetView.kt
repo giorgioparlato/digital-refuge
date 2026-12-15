@@ -49,6 +49,8 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import app.bedtime.data.Note
 import app.bedtime.data.NoteWidget
+import app.bedtime.data.Notes
+import app.bedtime.data.Todo
 import app.bedtime.ui.components.Text
 import app.bedtime.ui.components.VerbatimText
 
@@ -86,21 +88,39 @@ fun NoteWidgetView(
     val text = onCard ?: screenText
     val faint = onCard?.copy(alpha = 0.6f) ?: screenFaint
     val holdOnly = Modifier.combinedClickable(onClickLabel = "choose a note", onLongClick = onHold, onClick = { onHold?.invoke() })
+    val isTodo = note?.id == Notes.TODO_ID
+    // For the to-do note, keep completed items folded out of the widget (both viewing and inline typing)
+    // so tapping it opens at the end of open items instead of scrolling down to completed ones.
+    val split = remember(note?.id, note?.text) {
+        val raw = note?.text.orEmpty()
+        if (isTodo) Todo.split(raw) else raw to emptyList()
+    }
+    val openText = split.first
+    val doneTodos = split.second
     var typing by remember(note?.id) { mutableStateOf(false) }
-    var value by remember(note?.id) { mutableStateOf(TextFieldValue(note?.text.orEmpty())) }
+    var value by remember(note?.id) { mutableStateOf(TextFieldValue(openText)) }
+    var doneWhileTyping by remember(note?.id) { mutableStateOf(doneTodos) }
+    var startedFrom by remember(note?.id) { mutableStateOf(openText) }
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
+    fun joined(editedOpen: String): String = if (isTodo) Todo.join(editedOpen, doneWhileTyping) else editedOpen
     fun done() {
         if (!typing) return
         typing = false
         focusManager.clearFocus()
-        if (note != null && value.text != note.text) onSave(value.text)
+        if (note != null && value.text != startedFrom) onSave(joined(value.text))
     }
     // Saved as you type, a moment after you pause, so nothing waits on leaving cleanly.
     LaunchedEffect(value.text, typing) {
         if (!typing || note == null) return@LaunchedEffect
         delay(600)
-        if (value.text != note.text) onSave(value.text)
+        if (value.text != startedFrom) {
+            val full = joined(value.text)
+            if (full != note.text) {
+                startedFrom = value.text
+                onSave(full)
+            }
+        }
     }
     // Leaving typing: back, or the keyboard closing.
     BackHandler(enabled = typing) { done() }
@@ -141,18 +161,21 @@ fun NoteWidgetView(
             return@Column
         }
         val startTyping = Modifier.combinedClickable(onClickLabel = "write in the note", onLongClick = onHold) {
-            value = TextFieldValue(note.text, TextRange(note.text.length))
+            doneWhileTyping = doneTodos
+            startedFrom = openText
+            value = TextFieldValue(openText, TextRange(openText.length))
             typing = true
         }
         VerbatimText(
-            NoteWidget.title(note.text).ifBlank { "Note" },
+            NoteWidget.title(openText).ifBlank { "Note" },
             style = MaterialTheme.typography.labelLarge.sized(),
             color = faint,
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).then(startTyping).padding(vertical = 2.dp),
         )
         val body = (if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge).sized()
         val shown = maxLines
-        NoteWidget.lines(note.text, shown).forEach { line ->
+        val visibleLines = NoteWidget.lines(openText, shown)
+        visibleLines.forEach { line ->
             Row(Modifier.fillMaxWidth().padding(start = (16 * line.indent).dp, top = if (compact) 2.dp else 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 when (line.box) {
                     null -> if (line.bullet) Text("•", style = body, color = faint, modifier = Modifier.width((18 * textScale).dp))
@@ -186,8 +209,9 @@ fun NoteWidgetView(
                 )
             }
         }
-        if (NoteWidget.lines(note.text, shown).isEmpty()) {
-            Text("tap to write", style = MaterialTheme.typography.bodyMedium, color = faint, modifier = Modifier.padding(top = 4.dp).clip(RoundedCornerShape(6.dp)).then(startTyping))
+        if (visibleLines.isEmpty()) {
+            val emptyLabel = if (isTodo && doneTodos.isNotEmpty()) "all done · tap to add" else "tap to write"
+            Text(emptyLabel, style = MaterialTheme.typography.bodyMedium, color = faint, modifier = Modifier.padding(top = 4.dp).clip(RoundedCornerShape(6.dp)).then(startTyping))
         }
     }
 }
