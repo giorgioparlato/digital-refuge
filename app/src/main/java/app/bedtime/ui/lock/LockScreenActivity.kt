@@ -142,13 +142,12 @@ import java.time.LocalDateTime
  * It doesn't replace the system lock. A tap asks Android to unlock as usual (PIN, fingerprint…).
  */
 class LockScreenActivity : ComponentActivity() {
-    private val screenEvents = object : BroadcastReceiver() {
+    private val unlocked = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == Intent.ACTION_USER_PRESENT) {
-                BlockingState.service?.noticedUnlock(this@LockScreenActivity)
-            }
-            // Leave on unlock OR when the screen turns off so keyguard is never occluded while asleep
-            // (occluding keyguard while screen is off breaks native screen-off fingerprint wake).
+            // If fingerprint unlocked from screen off while this activity was occluding the keyguard,
+            // Android can skip waking the display — wake it explicitly before stepping aside.
+            wakeDisplayOnUnlock(this@LockScreenActivity)
+            BlockingState.service?.noticedUnlock(this@LockScreenActivity)
             closeQuietly()
         }
     }
@@ -163,8 +162,9 @@ class LockScreenActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Already unlocked (e.g. fast fingerprint unlock right as the screen woke): exit immediately.
-        if (!getSystemService(KeyguardManager::class.java).isKeyguardLocked) {
+        // Only exit early if the screen is already awake and unlocked (when started at SCREEN_OFF the
+        // phone may still be inside its lock-delay window and is waiting for the next wake).
+        if (getSystemService(PowerManager::class.java).isInteractive && !getSystemService(KeyguardManager::class.java).isKeyguardLocked) {
             BlockingState.service?.noticedUnlock(this)
             closeQuietly()
             return
@@ -179,11 +179,7 @@ class LockScreenActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this) { /* Stay; unlocking is the way out. */ }
         // Android's lock-screen privacy may have changed since the notifications were last read.
         LockNotifications.refresh()
-        val filter = IntentFilter().apply {
-            addAction(Intent.ACTION_USER_PRESENT)
-            addAction(Intent.ACTION_SCREEN_OFF)
-        }
-        ContextCompat.registerReceiver(this, screenEvents, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        ContextCompat.registerReceiver(this, unlocked, IntentFilter(Intent.ACTION_USER_PRESENT), ContextCompat.RECEIVER_NOT_EXPORTED)
         receiverRegistered = true
         // Looked at often while it's in front: Android's own "unlocked" listener needs a permission only
         // system apps get (asking for it anyway crashed the app), and USER_PRESENT alone isn't reliable.
@@ -258,7 +254,7 @@ class LockScreenActivity : ComponentActivity() {
 
     override fun onDestroy() {
         if (receiverRegistered) {
-            unregisterReceiver(screenEvents)
+            unregisterReceiver(unlocked)
             receiverRegistered = false
         }
         super.onDestroy()
@@ -435,9 +431,29 @@ class LockScreenActivity : ComponentActivity() {
     }
 
     companion object {
+        @Volatile
+        internal var lastLockBackground: Long? = null
+
         fun intent(context: Context): Intent =
             Intent(context, LockScreenActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+
+        /**
+         * Ensures the display wakes to normal brightness when Android unlocks the keyguard (e.g.
+         * screen-off or AoD fingerprint) while this activity was occluding the keyguard.
+         */
+        @Suppress("DEPRECATION")
+        fun wakeDisplayOnUnlock(context: Context) {
+            val power = context.getSystemService(PowerManager::class.java) ?: return
+            runCatching {
+                val flags = PowerManager.SCREEN_BRIGHT_WAKE_LOCK or
+                    PowerManager.ACQUIRE_CAUSES_WAKEUP or
+                    PowerManager.ON_AFTER_RELEASE
+                val lock = power.newWakeLock(flags, "bedtime:fingerprint_wake")
+                lock.acquire(1_000L)
+                if (lock.isHeld) lock.release()
+            }
+        }
     }
 }
 
@@ -652,9 +668,11 @@ private fun LockScreen(
     val hiddenTimers by app.bedtime.data.Timers.hidden.collectAsStateWithLifecycle()
 
     if (loadedSettings == null || (occurrence == null && !always)) {
-        Box(Modifier.fillMaxSize().background(style.palette().background))
+        val placeholderBg = LockScreenActivity.lastLockBackground?.let { androidx.compose.ui.graphics.Color(it) } ?: style.palette().background
+        Box(Modifier.fillMaxSize().background(placeholderBg))
         return
     }
+    LockScreenActivity.lastLockBackground = style.background
     // "Later" lasts until the session ends, or an hour outside one; "quiet" until the time you choose.
     val laterUntil = occurrence?.end ?: (System.currentTimeMillis() + 60 * 60_000L)
     // Like a quick note, writing in it here saves as you go.

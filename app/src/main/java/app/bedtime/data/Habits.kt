@@ -57,9 +57,9 @@ data class HabitMark(val habit: String, val day: Long, val value: Int)
  */
 enum class HabitDay { DONE, PARTIAL, MET, OPEN }
 
-/** How the habits page shows them: a grid of the last seven days (the usual), or a compact row each. */
+/** How the habits page shows them: a 7-day grid, compact rows, or Loop-style compact checkmarks. */
 @kotlinx.serialization.Serializable
-enum class HabitsView { GRID, ROWS }
+enum class HabitsView { GRID, ROWS, COMPACT }
 
 /** The ways of saying how often. */
 enum class HabitFrequency(val label: String, val days: Int) {

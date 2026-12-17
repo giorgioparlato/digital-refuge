@@ -13,6 +13,15 @@ data class ChangelogEntry(val versionCode: Int, val versionName: String, val lin
 object Changelog {
     val entries: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            118,
+            "0.9.72",
+            listOf(
+                "Restored instant lock screen display (no flash of the phone's default lock screen on wake) while explicitly waking the display on screen-off fingerprint unlock so it no longer stays dark.",
+                "Added a new Compact habits view (Loop-inspired 5-day checkmark columns, circular strength ring, date paging, and inline steppers/steps) alongside Grid and Rows.",
+                "Habit names now wrap cleanly and stay fully readable without cutting off in Grid, Rows, and Compact views.",
+            ),
+        ),
+        ChangelogEntry(
             117,
             "0.9.71",
             listOf(

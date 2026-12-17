@@ -1,5 +1,10 @@
 package app.bedtime.ui.habits
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
 import app.bedtime.ui.components.LineIcons
 import app.bedtime.data.Screen
@@ -214,29 +219,54 @@ internal fun HabitsBody(
         )
         return
     }
-    val grid = view == app.bedtime.data.HabitsView.GRID
+    var pageOffset by remember { mutableStateOf(0) }
+    var expandedDay by remember { mutableStateOf<Pair<String, Long>?>(null) }
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("Today", style = MaterialTheme.typography.titleLarge, color = c.textNormal, modifier = Modifier.weight(1f))
-        // The other look, a tap away: the week as a grid, or a compact row each.
-        Box(
-            Modifier.size(44.dp).clip(CircleShape)
-                .clickable(onClickLabel = if (grid) "show as rows" else "show as a week grid") {
-                    onView(if (grid) app.bedtime.data.HabitsView.ROWS else app.bedtime.data.HabitsView.GRID)
-                },
-            contentAlignment = Alignment.Center,
+        // Switch directly between the three layouts: 7-day grid, rows, or Loop-style compact checkmarks.
+        Row(
+            Modifier.clip(RoundedCornerShape(99.dp)).background(c.bgSecondary).padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(if (grid) LineIcons.Menu else app.bedtime.ui.components.BedtimeIcons.Grid, contentDescription = null, tint = c.textMuted, modifier = Modifier.size(20.dp))
+            listOf(
+                app.bedtime.data.HabitsView.GRID to "Grid",
+                app.bedtime.data.HabitsView.ROWS to "Rows",
+                app.bedtime.data.HabitsView.COMPACT to "Compact",
+            ).forEach { (option, label) ->
+                val selected = view == option
+                Text(
+                    label,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                    color = if (selected) c.textNormal else c.textMuted,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(if (selected) c.interactive else Color.Transparent)
+                        .clickable { onView(option) }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            }
         }
     }
     if (habits.size > 1) Text("Hold one and drag it to change the order", style = MaterialTheme.typography.bodySmall, color = c.textFaint)
     val tick = { habit: Habit -> onMark(habit, today, Habits.tapped(habit, marks[habit.id]?.get(today) ?: 0)) }
-    val step = { habit: Habit, s: HabitStep -> onMark(habit, today, Habits.stepTapped(marks[habit.id]?.get(today) ?: 0, s)) }
+    val step = { habit: Habit, day: Long, s: HabitStep -> onMark(habit, day, Habits.stepTapped(marks[habit.id]?.get(day) ?: 0, s)) }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(CardRadius)).background(c.bgSecondary).padding(vertical = 6.dp)) {
-        if (grid) WeekHeader(today)
+        when (view) {
+            app.bedtime.data.HabitsView.GRID -> WeekHeader(today)
+            app.bedtime.data.HabitsView.COMPACT -> LoopWeekHeader(
+                today = today,
+                pageOffset = pageOffset,
+                onPrev = { pageOffset++ },
+                onNext = { if (pageOffset > 0) pageOffset-- },
+            )
+            app.bedtime.data.HabitsView.ROWS -> Unit
+        }
         DragList(habits, key = { it.id }, onMoved = onMove, wholeRow = true) { habit ->
             Box(Modifier.weight(1f)) {
-                if (grid) {
-                    HabitGridRow(
+                when (view) {
+                    app.bedtime.data.HabitsView.GRID -> HabitGridRow(
                         habit, marks[habit.id].orEmpty(), today,
                         onDay = { day ->
                             // Counts and sets open, to change the right number or step; the rest tick in place.
@@ -248,8 +278,29 @@ internal fun HabitsBody(
                         },
                         onOpen = { open = habit.id },
                     )
-                } else {
-                    HabitRow(habit, marks[habit.id].orEmpty(), today, onTick = { tick(habit) }, onStep = { step(habit, it) }, onOpen = { open = habit.id })
+                    app.bedtime.data.HabitsView.ROWS -> HabitRow(
+                        habit, marks[habit.id].orEmpty(), today,
+                        onTick = { tick(habit) },
+                        onStep = { step(habit, today, it) },
+                        onOpen = { open = habit.id },
+                    )
+                    app.bedtime.data.HabitsView.COMPACT -> HabitCompactRow(
+                        habit = habit,
+                        marks = marks[habit.id].orEmpty(),
+                        today = today,
+                        pageOffset = pageOffset,
+                        expandedDay = expandedDay?.takeIf { it.first == habit.id }?.second,
+                        onDay = { day ->
+                            if (habit.isSet || habit.kind == HabitKind.COUNT) {
+                                expandedDay = if (expandedDay == habit.id to day) null else habit.id to day
+                            } else {
+                                onMark(habit, day, Habits.tapped(habit, marks[habit.id]?.get(day) ?: 0))
+                            }
+                        },
+                        onSetCount = { day, value -> onMark(habit, day, value.coerceAtLeast(0)) },
+                        onStep = { day, s -> step(habit, day, s) },
+                        onOpen = { open = habit.id },
+                    )
                 }
             }
         }
@@ -262,7 +313,7 @@ internal fun HabitsBody(
 @Composable
 private fun WeekHeader(today: Long) {
     val c = Obsidian.colors
-    Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 10.dp, top = 6.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("the last seven days", style = MaterialTheme.typography.labelSmall, color = c.textMuted, modifier = Modifier.weight(1f))
         ((today - 6)..today).forEach { day ->
             Text(
@@ -271,37 +322,44 @@ private fun WeekHeader(today: Long) {
                 fontWeight = if (day == today) FontWeight.SemiBold else FontWeight.Normal,
                 color = if (day == today) c.textNormal else c.textMuted,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                modifier = Modifier.width(34.dp),
+                modifier = Modifier.width(30.dp),
             )
         }
     }
 }
 
 /**
- * A habit as one row of the week grid: its colour and name (a tap opens it), then a square a day,
- * filled when done, half when part done, a ring when already covered; today's is outlined.
+ * A habit as one row of the week grid: its colour and full readable name (a tap opens it), then a
+ * square a day, filled when done, half when part done, a ring when already covered; today's is outlined.
  */
 @Composable
 private fun HabitGridRow(habit: Habit, marks: Map<Long, Int>, today: Long, onDay: (Long) -> Unit, onOpen: () -> Unit) {
     val c = Obsidian.colors
     val tint = habit.tint(c.accent)
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
-    Row(Modifier.fillMaxWidth().height(44.dp).padding(start = 14.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp).padding(start = 12.dp, end = 8.dp, top = 3.dp, bottom = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Row(
-            Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "open ${habit.name}", onClick = onOpen).padding(vertical = 8.dp),
+            Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "open ${habit.name}", onClick = onOpen).padding(vertical = 6.dp, horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.size(8.dp).clip(CircleShape).background(tint))
-            Spacer(Modifier.width(8.dp))
-            Text(habit.name, style = MaterialTheme.typography.bodyMedium, color = c.textNormal, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Spacer(Modifier.width(7.dp))
+            Text(
+                habit.name,
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp, lineHeight = 17.sp),
+                color = c.textNormal,
+            )
         }
         ((today - 6)..today).forEach { day ->
             val state = Habits.day(habit, marks, day)
-            Box(Modifier.width(34.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.width(30.dp), contentAlignment = Alignment.Center) {
                 Box(
                     Modifier
-                        .size(28.dp)
-                        .clip(RoundedCornerShape(9.dp))
+                        .size(25.dp)
+                        .clip(RoundedCornerShape(8.dp))
                         .background(
                             when (state) {
                                 HabitDay.DONE -> tint
@@ -309,14 +367,237 @@ private fun HabitGridRow(habit: Habit, marks: Map<Long, Int>, today: Long, onDay
                                 else -> c.interactive
                             },
                         )
-                        .then(if (state == HabitDay.MET) Modifier.border(1.5.dp, tint, RoundedCornerShape(9.dp)) else Modifier)
-                        .then(if (day == today && state != HabitDay.DONE) Modifier.border(1.5.dp, c.textNormal, RoundedCornerShape(9.dp)) else Modifier)
+                        .then(if (state == HabitDay.MET) Modifier.border(1.5.dp, tint, RoundedCornerShape(8.dp)) else Modifier)
+                        .then(if (day == today && state != HabitDay.DONE) Modifier.border(1.5.dp, c.textNormal, RoundedCornerShape(8.dp)) else Modifier)
                         .clickable(onClickLabel = "${habit.name}, ${if (day == today) "today" else "${today - day} days ago"}") {
                             haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                             onDay(day)
                         },
                 )
             }
+        }
+    }
+}
+
+/**
+ * Sticky 5-day date header for the Loop-style compact view, with arrows to step back and forth in
+ * 5-day windows without leaving the list.
+ */
+@Composable
+private fun LoopWeekHeader(today: Long, pageOffset: Int, onPrev: () -> Unit, onNext: () -> Unit) {
+    val c = Obsidian.colors
+    val endDay = today - pageOffset * 5L
+    val days = ((endDay - 4)..endDay).toList()
+    val monthLabel = DateTimeFormatter.ofPattern("MMM", Locale.getDefault()).format(LocalDate.ofEpochDay(endDay))
+    Row(
+        Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(26.dp).clip(CircleShape).clickable(onClickLabel = "earlier days", onClick = onPrev),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(LineIcons.KeyboardArrowLeft, contentDescription = null, tint = c.textMuted, modifier = Modifier.size(16.dp))
+            }
+            Box(
+                Modifier.size(26.dp).clip(CircleShape).clickable(enabled = pageOffset > 0, onClickLabel = "later days", onClick = onNext),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(LineIcons.KeyboardArrowRight, contentDescription = null, tint = if (pageOffset > 0) c.textMuted else c.textFaint.copy(alpha = 0.35f), modifier = Modifier.size(16.dp))
+            }
+            Text(monthLabel, style = MaterialTheme.typography.labelSmall, color = c.textMuted, modifier = Modifier.padding(start = 2.dp))
+        }
+        days.forEach { day ->
+            val date = LocalDate.ofEpochDay(day)
+            val isToday = day == today
+            Column(
+                Modifier
+                    .width(30.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(if (isToday) c.textNormal.copy(alpha = 0.08f) else Color.Transparent)
+                    .padding(vertical = 2.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    DateTimeFormatter.ofPattern("EE", Locale.getDefault()).format(date).take(2),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 11.sp),
+                    fontWeight = if (isToday) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (isToday) c.textNormal else c.textFaint,
+                )
+                Text(
+                    "${date.dayOfMonth}",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, lineHeight = 13.sp, fontFeatureSettings = "tnum"),
+                    fontWeight = if (isToday) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (isToday) c.textNormal else c.textMuted,
+                )
+            }
+        }
+    }
+    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(1.dp).background(c.textFaint.copy(alpha = 0.14f)))
+}
+
+/**
+ * Loop-style compact habit row (Option D1): a 16dp circular strength ring, full readable habit name
+ * wrapping naturally without truncation, and 5 slim checkmark/value columns with inline editing for
+ * count and step habits.
+ */
+@Composable
+private fun HabitCompactRow(
+    habit: Habit,
+    marks: Map<Long, Int>,
+    today: Long,
+    pageOffset: Int,
+    expandedDay: Long?,
+    onDay: (Long) -> Unit,
+    onSetCount: (Long, Int) -> Unit,
+    onStep: (Long, HabitStep) -> Unit,
+    onOpen: () -> Unit,
+) {
+    val c = Obsidian.colors
+    val tint = habit.tint(c.accent)
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val endDay = today - pageOffset * 5L
+    val days = ((endDay - 4)..endDay).toList()
+    val strength = Habits.strength(habit, marks, today)
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().defaultMinSize(minHeight = 42.dp).padding(start = 12.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "open ${habit.name}", onClick = onOpen).padding(vertical = 4.dp, horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                StrengthRing(strength, tint, c.textNormal.copy(alpha = 0.14f))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    habit.name,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp, lineHeight = 16.5.sp),
+                    color = c.textNormal,
+                )
+            }
+            days.forEach { day ->
+                val state = Habits.day(habit, marks, day)
+                val raw = marks[day] ?: 0
+                val isToday = day == today
+                val isExpanded = expandedDay == day
+                Box(
+                    Modifier
+                        .width(30.dp)
+                        .height(34.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(
+                            when {
+                                isExpanded -> tint.copy(alpha = 0.14f)
+                                isToday -> c.textNormal.copy(alpha = 0.045f)
+                                else -> Color.Transparent
+                            },
+                        )
+                        .clickable(onClickLabel = "${habit.name}, ${if (isToday) "today" else "${today - day} days ago"}") {
+                            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                            onDay(day)
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    when {
+                        habit.kind == HabitKind.COUNT -> {
+                            if (raw > 0) {
+                                val met = raw >= habit.target
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        "$raw",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, lineHeight = 12.sp, fontFeatureSettings = "tnum"),
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (met) tint else c.textNormal.copy(alpha = 0.8f),
+                                        maxLines = 1,
+                                    )
+                                    if (habit.unit.isNotBlank()) {
+                                        Text(
+                                            habit.unit.take(2),
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, lineHeight = 9.sp),
+                                            color = if (met) tint.copy(alpha = 0.75f) else c.textFaint,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            } else {
+                                Text("·", style = MaterialTheme.typography.bodyMedium, color = c.textFaint.copy(alpha = 0.45f))
+                            }
+                        }
+                        habit.isSet -> {
+                            val ticked = Habits.stepsTicked(habit, raw)
+                            when {
+                                state == HabitDay.DONE -> Icon(LineIcons.Check, contentDescription = "done", tint = tint, modifier = Modifier.size(15.dp))
+                                ticked > 0 -> Text(
+                                    "$ticked/${habit.steps.size}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, fontFeatureSettings = "tnum"),
+                                    fontWeight = FontWeight.Medium,
+                                    color = tint.copy(alpha = 0.85f),
+                                    maxLines = 1,
+                                )
+                                else -> Text("·", style = MaterialTheme.typography.bodyMedium, color = c.textFaint.copy(alpha = 0.45f))
+                            }
+                        }
+                        else -> when (state) {
+                            HabitDay.DONE -> Icon(LineIcons.Check, contentDescription = "done", tint = tint, modifier = Modifier.size(15.dp))
+                            HabitDay.MET -> Icon(LineIcons.Check, contentDescription = "covered", tint = tint.copy(alpha = 0.42f), modifier = Modifier.size(14.dp))
+                            else -> Text("·", style = MaterialTheme.typography.bodyMedium, color = c.textFaint.copy(alpha = 0.45f))
+                        }
+                    }
+                }
+            }
+        }
+        if (expandedDay != null) {
+            val dayLabel = if (expandedDay == today) "Today" else DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault()).format(LocalDate.ofEpochDay(expandedDay))
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .background(c.bgPrimary.copy(alpha = 0.35f))
+                    .padding(start = 36.dp, end = 12.dp, top = 6.dp, bottom = 8.dp),
+            ) {
+                if (habit.kind == HabitKind.COUNT) {
+                    val value = marks[expandedDay] ?: 0
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "$dayLabel · goal ${habit.target}${if (habit.unit.isBlank()) "" else " ${habit.unit}"}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = c.textMuted,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Box(
+                            Modifier.size(28.dp).clip(CircleShape).background(c.interactive).clickable { onSetCount(expandedDay, value - 1) },
+                            contentAlignment = Alignment.Center,
+                        ) { Text("−", style = MaterialTheme.typography.titleSmall, color = c.textNormal) }
+                        Text(
+                            "$value/${habit.target}",
+                            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                            color = if (value >= habit.target) tint else c.textNormal,
+                            modifier = Modifier.padding(horizontal = 10.dp),
+                        )
+                        Box(
+                            Modifier.size(28.dp).clip(CircleShape).background(c.interactive).clickable { onSetCount(expandedDay, value + 1) },
+                            contentAlignment = Alignment.Center,
+                        ) { Text("+", style = MaterialTheme.typography.titleSmall, color = c.textNormal) }
+                    }
+                } else if (habit.isSet) {
+                    Text(dayLabel, style = MaterialTheme.typography.labelSmall, color = c.textMuted, modifier = Modifier.padding(bottom = 4.dp))
+                    HabitStepRows(habit, marks[expandedDay] ?: 0, c.textNormal, c.textMuted, c.textFaint, tint) { s -> onStep(expandedDay, s) }
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(1.dp).background(c.textFaint.copy(alpha = 0.1f)))
+    }
+}
+
+@Composable
+private fun StrengthRing(strength: Int, tint: Color, track: Color) {
+    Canvas(Modifier.size(16.dp)) {
+        val stroke = 2.dp.toPx()
+        drawArc(track, startAngle = 0f, sweepAngle = 360f, useCenter = false, style = Stroke(stroke))
+        val sweep = (strength.coerceIn(0, 100) / 100f) * 360f
+        if (sweep > 0f) {
+            drawArc(tint, startAngle = -90f, sweepAngle = sweep, useCenter = false, style = Stroke(stroke, cap = StrokeCap.Round))
         }
     }
 }
@@ -363,13 +644,16 @@ private fun HabitRow(habit: Habit, marks: Map<Long, Int>, today: Long, onTick: (
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(habit.name, style = MaterialTheme.typography.bodyMedium, color = c.textNormal, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text(
+                    habit.name,
+                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 18.sp),
+                    color = c.textNormal,
+                )
                 Text(
                     (if (habit.kind == HabitKind.COUNT) "${marks[today] ?: 0} of ${habit.target}${if (habit.unit.isBlank()) "" else " ${habit.unit}"} today" else Habits.describe(habit)) +
                         " · ${Habits.keptOf(habit, marks, today, 7)} of the last 7",
                     style = MaterialTheme.typography.labelSmall,
                     color = c.textMuted,
-                    maxLines = 1,
                 )
             }
             Spacer(Modifier.width(8.dp))
