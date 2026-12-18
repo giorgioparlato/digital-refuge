@@ -312,6 +312,7 @@ fun SettingsScreen(place: SettingsPlace? = null, onBack: (() -> Unit)? = null, o
         },
         onLockScreen = { on -> style { it.copy(lockScreen = on) } },
         onLockAlways = { on -> style { it.copy(lockAlways = on) } },
+        onLockRequireLogo = { on -> style { it.copy(lockRequireLogo = on) } },
         onTileBlock = { id -> scope.launch { repo.updateSettings { it.copy(tileBlockId = id) } } },
         onAddWidget = { block -> BlockWidget.requestPin(context, block) },
         onExport = { exportFile.launch("digital-refuge-${LocalDate.now()}.json") },
@@ -359,6 +360,7 @@ internal fun SettingsContent(
     onOpen: (String) -> Unit = {},
     onLockScreen: (Boolean) -> Unit = {},
     onLockAlways: (Boolean) -> Unit = {},
+    onLockRequireLogo: (Boolean) -> Unit = {},
     onTileBlock: (String) -> Unit = {},
     onAddWidget: (Schedule) -> Unit = {},
     onExport: () -> Unit = {},
@@ -422,7 +424,7 @@ internal fun SettingsContent(
         }
     }
     val backup = BackupRows(backupFolderName, backupWritable, onWeeklyBackup, onChooseBackupFolder, onBackUpNow, backupSealed, onBackupPassphrase, onBackupJournal)
-    val entries = settingsEntries(settings, setupStepsLeft, nextStep, onNeedOverlay, isDefaultHome, onOpen, onLockScreen, onLockAlways, onExport, onImport, backup, onChooseNudge = { choosingNudge = true }, onChooseWorth = { choosingWorth = true }, onChooseOffCover = { choosingOffCover = true }, schedules = schedules, onChange = onChange, inSession = inSession)
+    val entries = settingsEntries(settings, setupStepsLeft, nextStep, onNeedOverlay, isDefaultHome, onOpen, onLockScreen, onLockAlways, onLockRequireLogo, onExport, onImport, backup, onChooseNudge = { choosingNudge = true }, onChooseWorth = { choosingWorth = true }, onChooseOffCover = { choosingOffCover = true }, schedules = schedules, onChange = onChange, inSession = inSession)
     Scaffold(
         containerColor = c.bgPrimary,
         topBar = {
@@ -562,6 +564,7 @@ private fun settingsEntries(
     onOpen: (String) -> Unit,
     onLockScreen: (Boolean) -> Unit,
     onLockAlways: (Boolean) -> Unit,
+    onLockRequireLogo: (Boolean) -> Unit,
     onExport: () -> Unit,
     onImport: () -> Unit,
     backup: BackupRows,
@@ -882,6 +885,18 @@ private fun settingsEntries(
                     if (s.homeScreen) "All the time, as your launcher's" else "Only when refuge is your launcher",
                     "lock screen always launcher",
                     trailing = { ObsidianToggle(style.lockAlways && s.homeScreen, onLockAlways, enabled = s.homeScreen) },
+                    section = "When to show them",
+                ),
+            )
+            val lockActive = style.lockScreen || (s.homeScreen && style.lockAlways)
+            add(
+                Entry(
+                    screens,
+                    BedtimeIcons.Refuge,
+                    "Unlock through lock screen",
+                    if (lockActive) "Pause on refuge's lock screen on wake (even after fingerprint) — tap the logo to enter" else "Switch on a lock screen above first",
+                    "lock screen logo unlock friction pause fingerprint tap mark",
+                    trailing = { ObsidianToggle(style.lockRequireLogo && lockActive, onLockRequireLogo, enabled = lockActive) },
                     section = "When to show them",
                 ),
             )

@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
@@ -69,7 +70,13 @@ class Repository private constructor(context: Context) {
 
     val schedules: Flow<List<Schedule>> = observe(SCHEDULES, schedulesSerializer, emptyList())
     val runtime: Flow<RuntimeState> = observe(RUNTIME, RuntimeState.serializer(), RuntimeState())
+    /** Latest settings seen by any active collector, so LockScreenActivity can render on frame 1 without waiting. */
+    @Volatile
+    var cachedSettings: AppSettings? = null
+        private set
+
     val settings: Flow<AppSettings> = observe(SETTINGS, AppSettings.serializer(), AppSettings())
+        .onEach { cachedSettings = it }
     val history: Flow<List<SessionLog>> = observe(HISTORY, historySerializer, emptyList())
 
     /** Time in limited apps, a day per entry, newest last. Kept apart so counting never re-runs the engine. */

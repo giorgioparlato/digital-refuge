@@ -13,6 +13,14 @@ data class ChangelogEntry(val versionCode: Int, val versionName: String, val lin
 object Changelog {
     val entries: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            119,
+            "0.9.73",
+            listOf(
+                "Fixed unlocking with fingerprint from screen off leaving a black screen while still showing digital refuge's lock screen immediately on wake without flashing Android's default lock screen.",
+                "Added an optional \"Unlock through lock screen\" setting (under Screens › Lock screen and Lock screen gestures): when switched on, waking the phone always pauses on digital refuge's lock screen — even after fingerprint unlock — until you tap the refuge logo to enter.",
+            ),
+        ),
+        ChangelogEntry(
             118,
             "0.9.72",
             listOf(

@@ -626,6 +626,13 @@ internal fun HomeStyleContent(
             }
             if (isGestures && widgetScreen == Screen.LOCK) {
                 SectionCard {
+                    OptionRow(
+                        BedtimeIcons.Refuge,
+                        "Unlock through lock screen",
+                        description = "Always pause at refuge's lock screen on wake, even after fingerprint — tap the refuge logo to enter",
+                    ) { ObsidianToggle(style.lockRequireLogo, { onChange(style.copy(lockRequireLogo = it)) }) }
+                }
+                SectionCard {
                     Swipe.entries.forEach { swipe ->
                         val target = style.lockGestures[swipe]
                         OptionRow(
@@ -635,7 +642,7 @@ internal fun HomeStyleContent(
                                 null -> when (swipe) {
                                     Swipe.DOUBLE_TAP -> "Nothing"
                                     Swipe.CLOCK_DOUBLE_TAP -> "Same as a double tap"
-                                    else -> "Just unlocks"
+                                    else -> if (style.lockRequireLogo) "Nothing" else "Just unlocks"
                                 }
                                 GESTURE_CAMERA -> "Camera"
                                 HomeActions.NOTE, HomeActions.LOOKUP -> "Write a note or look up a word"
