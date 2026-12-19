@@ -217,19 +217,9 @@
             android:exported="false"
             android:launchMode="singleTask"
             android:screenOrientation="portrait"
+            android:showWhenLocked="true"
             android:taskAffinity="app.bedtime.lock"
             android:windowSoftInputMode="adjustResize"
-            tools:ignore="DiscouragedApi,LockedOrientationActivity" />
-
-        <!-- Helper only launched on explicit tap when locked to summon Android's PIN/pattern prompt. -->
-        <activity
-            android:name=".ui.lock.LockUnlockActivity"
-            android:excludeFromRecents="true"
-            android:exported="false"
-            android:launchMode="singleTask"
-            android:screenOrientation="portrait"
-            android:showWhenLocked="true"
-            android:taskAffinity="app.bedtime.lock.unlock"
             tools:ignore="DiscouragedApi,LockedOrientationActivity" />
 
         <activity

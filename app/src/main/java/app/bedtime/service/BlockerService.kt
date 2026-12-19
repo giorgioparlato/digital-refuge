@@ -168,17 +168,19 @@ class BlockerService : AccessibilityService() {
                 if (AutoBackup.due(settings, System.currentTimeMillis())) releaseScope.launch { AutoBackup.write(applicationContext) }
                 runClock.stop()
                 nudgeJob?.cancel()
+                lastLockLaunchAt = 0L
                 holdingUnlockForGate = false
                 val show = shouldShowLockScreen()
                 pendingLockGate = show
                 if (show) {
-                    lockOverlay?.showForSleep(lockBackgroundColor(), requireLogoMode = settings.homeStyle.lockRequireLogo)
+                    lockVeil?.armForSleep(lockBackgroundColor().toInt())
                 } else {
-                    lockOverlay?.hide()
+                    lockVeil?.hide()
                 }
                 return
             }
-            // A phone without a lock: on is in; locked (or logo-gated), wake our accessibility overlay without occluding keyguard.
+            // A phone without a lock: on is in; locked (or logo-gated), launch LockScreenActivity under the
+            // pre-drawn curtain (keeping LockScreenActivity closed while asleep so Android 17 fingerprint wakes cleanly).
             if (intent.action == Intent.ACTION_SCREEN_ON) {
                 handleScreenWake()
             }
@@ -186,10 +188,10 @@ class BlockerService : AccessibilityService() {
             if (intent.action == Intent.ACTION_USER_PRESENT) {
                 if (isLockGateActive()) {
                     holdingUnlockForGate = true
-                    lockOverlay?.onScreenWake(lockBackgroundColor(), shouldShow = true, requireLogoMode = true)
+                    handleScreenWake()
                 } else {
                     pendingLockGate = false
-                    lockOverlay?.hide()
+                    lockVeil?.hide()
                     completeUnlock()
                 }
             }
@@ -234,7 +236,7 @@ class BlockerService : AccessibilityService() {
         }
         ContextCompat.registerReceiver(this, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         receiverRegistered = true
-        lockOverlay = app.bedtime.ui.lock.LockScreenOverlay(this)
+        lockVeil = app.bedtime.ui.lock.LockVeil(this)
         registerDisplayWatcher()
         ContextCompat.registerReceiver(
             this,
@@ -270,9 +272,9 @@ class BlockerService : AccessibilityService() {
                 val rainChanged = it.homeStyle.rainAlert != settings.homeStyle.rainAlert || it.homeStyle.rainAlertMinute != settings.homeStyle.rainAlertMinute
                 settings = it
                 if (it.homeStyle.lockScreen || (it.homeScreen && it.homeStyle.lockAlways)) {
-                    lockOverlay?.attach(it.homeStyle.on(app.bedtime.data.Screen.LOCK).background)
+                    lockVeil?.attach(it.homeStyle.on(app.bedtime.data.Screen.LOCK).background.toInt())
                 } else {
-                    lockOverlay?.hide()
+                    lockVeil?.hide()
                 }
                 if (nudgeChanged) scheduleNudge()
                 if (rainChanged) RainAlarm.schedule(this@BlockerService, it.homeStyle)
@@ -401,7 +403,8 @@ class BlockerService : AccessibilityService() {
         if (wanted) greyscaleRetaken = true
     }
 
-    private var lockOverlay: app.bedtime.ui.lock.LockScreenOverlay? = null
+    private var lockVeil: app.bedtime.ui.lock.LockVeil? = null
+    private var lastLockLaunchAt = 0L
     private var pendingLockGate = false
     private var holdingUnlockForGate = false
     private var displayListenerRegistered = false
@@ -420,13 +423,13 @@ class BlockerService : AccessibilityService() {
             lastDisplayState = state
             when (state) {
                 android.view.Display.STATE_DOZE, android.view.Display.STATE_DOZE_SUSPEND -> {
-                    lockOverlay?.setDozeHidden(true)
+                    lockVeil?.setDozeHidden(true)
                 }
                 android.view.Display.STATE_OFF -> {
-                    lockOverlay?.setDozeHidden(false)
+                    lockVeil?.setDozeHidden(false)
                 }
                 android.view.Display.STATE_ON -> {
-                    lockOverlay?.setDozeHidden(false)
+                    lockVeil?.setDozeHidden(false)
                     if (previous != android.view.Display.STATE_UNKNOWN) {
                         handleScreenWake()
                     }
@@ -452,6 +455,15 @@ class BlockerService : AccessibilityService() {
 
     private fun lockBackgroundColor(): Long = settings.homeStyle.on(app.bedtime.data.Screen.LOCK).background
 
+    fun hideLockVeil() {
+        lockVeil?.hide()
+    }
+
+    /** Hides the curtain only while awake, so a closing LockScreenActivity on SCREEN_OFF never clears the sleep curtain. */
+    fun hideLockVeilIfAwake() {
+        if (getSystemService(PowerManager::class.java)?.isInteractive == true) lockVeil?.hide()
+    }
+
     private fun shouldShowLockScreen(): Boolean {
         val inSession = state?.isActive == true && settings.homeStyle.lockScreen
         val always = settings.homeScreen && settings.homeStyle.lockAlways
@@ -466,14 +478,37 @@ class BlockerService : AccessibilityService() {
     }
 
     private fun handleScreenWake() {
-        val shouldShow = shouldShowLockScreen()
+        val keyguard = getSystemService(KeyguardManager::class.java)
         val requireLogo = settings.homeStyle.lockRequireLogo
-        lockOverlay?.onScreenWake(lockBackgroundColor(), shouldShow = shouldShow, requireLogoMode = requireLogo)
-        if (!isLockGateActive()) ensureRun()
+        if (!shouldShowLockScreen()) {
+            pendingLockGate = false
+            lockVeil?.hide()
+            ensureRun()
+            return
+        }
+        val locked = keyguard?.isKeyguardLocked == true
+        if (!locked && (!requireLogo || !pendingLockGate)) {
+            lockVeil?.hide()
+            ensureRun()
+            return
+        }
+        if (LockScreenActivity.isVisible) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastLockLaunchAt < 600L) return
+        lastLockLaunchAt = now
+        pendingLockGate = false
+        lockVeil?.showWithTimeout(lockBackgroundColor().toInt(), 1_200L)
+        Problems.attempt("showing the lock screen") {
+            startActivity(LockScreenActivity.intent(this, requireLogo = requireLogo))
+        }
     }
 
     private fun isLockGateActive(): Boolean =
-        settings.homeStyle.lockRequireLogo && shouldShowLockScreen() && (pendingLockGate || lockOverlay?.isGating == true)
+        settings.homeStyle.lockRequireLogo && shouldShowLockScreen() && (
+            pendingLockGate ||
+                LockScreenActivity.isGating ||
+                (lastLockLaunchAt != 0L && android.os.SystemClock.elapsedRealtime() - lastLockLaunchAt < 1_200L)
+            )
 
     private fun completeUnlock(from: android.content.Context? = null) {
         lastPackage?.let(::settle)
@@ -491,7 +526,8 @@ class BlockerService : AccessibilityService() {
     /** Called when the user deliberately passes refuge's lock screen (logo tap, app/notification open, or unlock). */
     fun passLockGate(from: android.content.Context? = null) {
         pendingLockGate = false
-        lockOverlay?.hide()
+        lastLockLaunchAt = 0L
+        lockVeil?.hide()
         val deferred = holdingUnlockForGate
         holdingUnlockForGate = false
         if (deferred) {
@@ -716,8 +752,8 @@ class BlockerService : AccessibilityService() {
      */
     override fun onUnbind(intent: Intent?): Boolean {
         unregisterDisplayWatcher()
-        lockOverlay?.destroy()
-        lockOverlay = null
+        lockVeil?.destroy()
+        lockVeil = null
         pendingLockGate = false
         holdingUnlockForGate = false
         val context = applicationContext
@@ -738,8 +774,8 @@ class BlockerService : AccessibilityService() {
 
     override fun onDestroy() {
         unregisterDisplayWatcher()
-        lockOverlay?.destroy()
-        lockOverlay = null
+        lockVeil?.destroy()
+        lockVeil = null
         pendingLockGate = false
         holdingUnlockForGate = false
         BlockingState.service = null

@@ -142,25 +142,23 @@ import java.time.LocalDateTime
  * It doesn't replace the system lock. A tap asks Android to unlock as usual (PIN, fingerprint…).
  */
 class LockScreenActivity : ComponentActivity() {
-    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var requireLogo = false
-    private var awakeDrawn = false
-    private var resumedAtElapsed = 0L
-    private var pendingUnlockExit = false
+    private var closedForSleep = false
     private var userLeft = false
     private var exiting = false
 
-    private val deferredExit = Runnable { exitCleanly(passGate = true) }
-    private val fallbackExit = Runnable {
-        if (!requireLogo && !exiting && !isFinishing && !getSystemService(KeyguardManager::class.java).isKeyguardLocked) {
-            exitCleanly(passGate = true)
-        }
-    }
-
-    private val unlocked = object : BroadcastReceiver() {
+    private val screenEvents = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (requireLogo) return
-            scheduleUnlockExit()
+            if (intent.action == Intent.ACTION_USER_PRESENT) {
+                if (requireLogo) return
+                BlockingState.service?.hideLockVeil()
+                exitCleanly(passGate = true)
+            } else if (intent.action == Intent.ACTION_SCREEN_OFF) {
+                // Close while asleep so Android 17's side-fingerprint wake never hits keyguardOccluded;
+                // do NOT clear BlockerService's sleep curtain, which is being armed for the next wake.
+                closedForSleep = true
+                exitCleanly(passGate = false)
+            }
         }
     }
 
@@ -176,17 +174,14 @@ class LockScreenActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val cached = Repository.get(this).cachedSettings
         requireLogo = intent.getBooleanExtra(EXTRA_REQUIRE_LOGO, cached?.homeStyle?.lockRequireLogo == true)
-        // Only exit early if the screen is already awake and unlocked (when started at SCREEN_OFF the
-        // phone may still be inside its lock-delay window and is waiting for the next wake).
-        if (!requireLogo && getSystemService(PowerManager::class.java).isInteractive &&
-            !getSystemService(KeyguardManager::class.java).isKeyguardLocked
-        ) {
+        // Already unlocked (e.g. fast screen-off fingerprint unlock right as the screen woke): exit immediately
+        // unless logo-gating is on.
+        if (!requireLogo && !getSystemService(KeyguardManager::class.java).isKeyguardLocked) {
+            BlockingState.service?.hideLockVeil()
             BlockingState.service?.noticedUnlock(this)
             finish()
             return
         }
-        isAlive = true
-        activeRequireLogo = requireLogo
         isGating = requireLogo
         val initialBg = cached?.homeStyle?.on(Screen.LOCK)?.background ?: lastLockBackground
         if (initialBg != null) {
@@ -202,15 +197,19 @@ class LockScreenActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this) { /* Stay; unlocking is the way out. */ }
         // Android's lock-screen privacy may have changed since the notifications were last read.
         LockNotifications.refresh()
-        ContextCompat.registerReceiver(this, unlocked, IntentFilter(Intent.ACTION_USER_PRESENT), ContextCompat.RECEIVER_NOT_EXPORTED)
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_USER_PRESENT)
+            addAction(Intent.ACTION_SCREEN_OFF)
+        }
+        ContextCompat.registerReceiver(this, screenEvents, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         receiverRegistered = true
         // Looked at often while it's in front: Android's own "unlocked" listener needs a permission only
         // system apps get (asking for it anyway crashed the app), and USER_PRESENT alone isn't reliable.
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 while (true) {
-                    delay(300)
                     leaveIfUnlocked()
+                    delay(300)
                 }
             }
         }
@@ -248,13 +247,10 @@ class LockScreenActivity : ComponentActivity() {
         setIntent(intent)
         val cached = Repository.get(this).cachedSettings
         requireLogo = intent.getBooleanExtra(EXTRA_REQUIRE_LOGO, cached?.homeStyle?.lockRequireLogo == true)
-        activeRequireLogo = requireLogo
         isGating = requireLogo
-        pendingUnlockExit = false
+        closedForSleep = false
         userLeft = false
         exiting = false
-        mainHandler.removeCallbacks(deferredExit)
-        mainHandler.removeCallbacks(fallbackExit)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
         }
@@ -263,10 +259,16 @@ class LockScreenActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         userLeft = false
-        awakeDrawn = false
+        leaveIfUnlocked()
         if (!isFinishing && !exiting) {
-            markDrawnOnWake()
+            isVisible = true
+            clearVeilAfterFirstDraw()
         }
+    }
+
+    override fun onPause() {
+        isVisible = false
+        super.onPause()
     }
 
     override fun onUserLeaveHint() {
@@ -274,25 +276,20 @@ class LockScreenActivity : ComponentActivity() {
         userLeft = true
     }
 
-    private fun markDrawnOnWake() {
+    private fun clearVeilAfterFirstDraw() {
         val decor = window.decorView
-        var handled = false
+        var cleared = false
         val listener = object : android.view.ViewTreeObserver.OnDrawListener {
             override fun onDraw() {
-                if (handled) return
-                handled = true
+                if (cleared) return
+                cleared = true
                 decor.post {
                     if (decor.viewTreeObserver.isAlive) {
                         decor.viewTreeObserver.removeOnDrawListener(this)
                     }
-                    if (isFinishing || exiting) return@post
-                    if (!getSystemService(PowerManager::class.java).isInteractive) return@post
-                    awakeDrawn = true
-                    resumedAtElapsed = android.os.SystemClock.elapsedRealtime()
-                    mainHandler.removeCallbacks(fallbackExit)
-                    if (!requireLogo && (pendingUnlockExit || !getSystemService(KeyguardManager::class.java).isKeyguardLocked)) {
-                        scheduleUnlockExit()
-                    }
+                }
+                decor.postOnAnimation {
+                    if (!closedForSleep) BlockingState.service?.hideLockVeilIfAwake()
                 }
             }
         }
@@ -301,46 +298,23 @@ class LockScreenActivity : ComponentActivity() {
     }
 
     /**
-     * Leaves once the phone is unlocked (fingerprint, PIN, no lock set, or still inside the lock
-     * delay), waiting for Android's wake/unlock shell transition to settle first so dismissing an
-     * occluding activity during screen-off fingerprint unlock never leaves a black screen.
+     * Leaves as soon as the phone is unlocked (fingerprint, PIN, no lock set, or still inside the lock
+     * delay), unless logo-gating is active.
      */
     private fun leaveIfUnlocked() {
         if (requireLogo || exiting || isFinishing) return
-        // Screen off: this screen is waiting to be seen at the next wake.
         if (!getSystemService(PowerManager::class.java).isInteractive) return
         if (!getSystemService(KeyguardManager::class.java).isKeyguardLocked) {
-            scheduleUnlockExit()
-        }
-    }
-
-    private fun scheduleUnlockExit() {
-        if (requireLogo || exiting || isFinishing) return
-        pendingUnlockExit = true
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (awakeDrawn) {
-            mainHandler.removeCallbacks(fallbackExit)
-            val remaining = (WAKE_SETTLE_MS - (now - resumedAtElapsed)).coerceAtLeast(0L)
-            if (remaining == 0L) {
-                exitCleanly(passGate = true)
-            } else {
-                mainHandler.removeCallbacks(deferredExit)
-                mainHandler.postDelayed(deferredExit, remaining)
-            }
-        } else {
-            // Side-fingerprint wake from screen off: wait for onResume() + first draw, with a
-            // settled fallback in case keyguard dismissed without resuming this activity first.
-            mainHandler.removeCallbacks(fallbackExit)
-            mainHandler.postDelayed(fallbackExit, UNLOCK_FALLBACK_MS)
+            BlockingState.service?.hideLockVeil()
+            exitCleanly(passGate = true)
         }
     }
 
     private fun exitCleanly(passGate: Boolean = true, fromSelf: Boolean = true) {
         if (exiting || isFinishing) return
         exiting = true
+        isVisible = false
         isGating = false
-        mainHandler.removeCallbacks(deferredExit)
-        mainHandler.removeCallbacks(fallbackExit)
         if (blackout.value) wake()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(false)
@@ -352,12 +326,11 @@ class LockScreenActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        isAlive = false
+        isVisible = false
         isGating = false
-        mainHandler.removeCallbacks(deferredExit)
-        mainHandler.removeCallbacks(fallbackExit)
+        if (!closedForSleep) BlockingState.service?.hideLockVeilIfAwake()
         if (receiverRegistered) {
-            unregisterReceiver(unlocked)
+            unregisterReceiver(screenEvents)
             receiverRegistered = false
         }
         super.onDestroy()
@@ -369,10 +342,16 @@ class LockScreenActivity : ComponentActivity() {
             exitCleanly(passGate = true)
             return
         }
+        // User already tapped to open the PIN/fingerprint prompt, so pass the logo gate once unlocked.
+        isGating = false
         keyguard.requestDismissKeyguard(
             this,
             object : KeyguardManager.KeyguardDismissCallback() {
                 override fun onDismissSucceeded() = exitCleanly(passGate = true)
+
+                override fun onDismissCancelled() {
+                    if (keyguard.isKeyguardLocked) isGating = requireLogo
+                }
 
                 // Nothing left to dismiss: never leave this screen stuck in front.
                 override fun onDismissError() = exitCleanly(passGate = true)
@@ -463,8 +442,6 @@ class LockScreenActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        awakeDrawn = false
-        resumedAtElapsed = 0L
         // Asleep now, so the next wake shows the lock screen as it was.
         if (blackout.value) wake()
         // Android's swipe up from the foot, with the quick note open, shows Android's own lock screen over
@@ -473,15 +450,10 @@ class LockScreenActivity : ComponentActivity() {
         val audio = getSystemService(android.media.AudioManager::class.java)
         val locked = getSystemService(KeyguardManager::class.java).isKeyguardLocked
         val awake = getSystemService(PowerManager::class.java).isInteractive
-        if (!awake) {
-            mainHandler.removeCallbacks(deferredExit)
-            mainHandler.removeCallbacks(fallbackExit)
-            pendingUnlockExit = false
-            userLeft = false
-        } else if (boxOpen.value && !isFinishing && locked && audio.mode == android.media.AudioManager.MODE_NORMAL) {
+        if (awake && boxOpen.value && !isFinishing && locked && audio.mode == android.media.AudioManager.MODE_NORMAL) {
             boxOpen.value = false
             Problems.attempt("coming back over Android's lock screen") { startActivity(intent(this, requireLogo = requireLogo)) }
-        } else if (requireLogo && userLeft && !exiting && !isFinishing && !locked) {
+        } else if (awake && requireLogo && userLeft && !closedForSleep && !exiting && !isFinishing && !locked) {
             // Left via Home/Recents while already unlocked in logo-gate mode: clean up and finish unlock tracking.
             exitCleanly(passGate = true, fromSelf = false)
         }
@@ -547,22 +519,15 @@ class LockScreenActivity : ComponentActivity() {
 
     companion object {
         private const val EXTRA_REQUIRE_LOGO = "require_logo"
-        /** Let Android's wake + keyguard-going-away shell transition settle before closing an occluding activity. */
-        private const val WAKE_SETTLE_MS = 220L
-        /** Safety fallback if ACTION_USER_PRESENT fires without resuming this activity first. */
-        private const val UNLOCK_FALLBACK_MS = 400L
 
         @Volatile
         internal var lastLockBackground: Long? = null
 
         @Volatile
-        internal var isAlive: Boolean = false
+        internal var isVisible: Boolean = false
 
         @Volatile
         internal var isGating: Boolean = false
-
-        @Volatile
-        internal var activeRequireLogo: Boolean = false
 
         fun intent(context: Context, requireLogo: Boolean = false): Intent =
             Intent(context, LockScreenActivity::class.java)
@@ -572,7 +537,7 @@ class LockScreenActivity : ComponentActivity() {
 }
 
 @Composable
-internal fun LockScreen(
+private fun LockScreen(
     onOpen: () -> Unit,
     onOpenApp: (String) -> Unit,
     onOpenNotification: (String) -> Unit,
@@ -588,8 +553,6 @@ internal fun LockScreen(
     onOpenIntent: (Intent) -> Unit = {},
     /** Whether the quick note is open, kept by the screen. */
     boxOpen: androidx.compose.runtime.MutableState<Boolean> = remember { mutableStateOf(false) },
-    /** Pull down from the top edge for Android's notification shade. */
-    onShade: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val repo = remember { Repository.get(context) }
@@ -615,7 +578,7 @@ internal fun LockScreen(
         when (action) {
             // A quick note and the look-up are one box now.
             HomeActions.NOTE, HomeActions.LOOKUP -> quickNote = true
-            HomeActions.NOTIFICATIONS -> onShade?.invoke() ?: BlockingState.globalAction(context, AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)
+            HomeActions.NOTIFICATIONS -> BlockingState.globalAction(context, AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)
             HomeActions.LOCK -> onScreenOff()
             // Today's entry needs the room, and the privacy, of the unlocked phone.
             HomeActions.JOURNAL -> onOpenRoute(app.bedtime.Routes.JOURNAL_TODAY)
@@ -830,7 +793,7 @@ internal fun LockScreen(
         onSwipe = { swipe -> style.lockGestures[swipe]?.let(runAction) ?: if (!style.lockRequireLogo) onOpen() else Unit },
         onDoubleTap = style.lockGestures[Swipe.DOUBLE_TAP]?.let { action -> { runAction(action) } },
         onClockDoubleTap = (style.lockGestures[Swipe.CLOCK_DOUBLE_TAP] ?: style.lockGestures[Swipe.DOUBLE_TAP])?.let { action -> { runAction(action) } },
-        onShade = onShade ?: { BlockingState.globalAction(context, AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS) },
+        onShade = { BlockingState.globalAction(context, AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS) },
         quote = Quotes.forPeriod(now, style.quoteRefresh, quoteOffset, prefs = settings.quotes),
         calendar = rememberCalendarLine(style, now, onLockScreen = true),
         onCalendar = { scope.launch { week = loadCalendarWeek(context, LocalDateTime.now()) } },
@@ -930,15 +893,6 @@ internal fun LockScreenContent(
 ) {
     var expanded by remember { mutableStateOf(initialExpanded) }
     var replying by remember { mutableStateOf(initialReplying) }
-    val overlayHost = app.bedtime.ui.minimal.LocalOverlayModalHost.current
-    androidx.compose.runtime.DisposableEffect(overlayHost, replying != null) {
-        if (overlayHost != null && replying != null) {
-            overlayHost.onTyping(true)
-            onDispose { overlayHost.onTyping(false) }
-        } else {
-            onDispose { }
-        }
-    }
     val p = style.palette()
     val requireLogo = style.lockRequireLogo
     val minDistance = with(LocalDensity.current) { 64.dp.toPx() }

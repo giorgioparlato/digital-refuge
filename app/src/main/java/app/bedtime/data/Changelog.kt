@@ -13,6 +13,13 @@ data class ChangelogEntry(val versionCode: Int, val versionName: String, val lin
 object Changelog {
     val entries: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            124,
+            "0.9.78",
+            listOf(
+                "Switched the lock screen to a hybrid architecture: a lightweight pre-drawn background curtain hides Android's default lock screen at wake while LockScreenActivity stays closed during sleep (preventing Android 17's screen-off fingerprint black screen) and opens underneath so Android's notification shade, PIN prompt, Quick Note, and sheets all work natively.",
+            ),
+        ),
+        ChangelogEntry(
             123,
             "0.9.77",
             listOf(
