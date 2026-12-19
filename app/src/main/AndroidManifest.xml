@@ -221,15 +221,16 @@
             android:windowSoftInputMode="adjustResize"
             tools:ignore="DiscouragedApi,LockedOrientationActivity" />
 
-        <!-- Translucent helper only launched on explicit tap when locked to summon Android's PIN/pattern prompt. -->
+        <!-- Helper only launched on explicit tap when locked to summon Android's PIN/pattern prompt. -->
         <activity
             android:name=".ui.lock.LockUnlockActivity"
             android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="singleTask"
-            android:noHistory="true"
+            android:screenOrientation="portrait"
+            android:showWhenLocked="true"
             android:taskAffinity="app.bedtime.lock.unlock"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+            tools:ignore="DiscouragedApi,LockedOrientationActivity" />
 
         <activity
             android:name=".ui.widget.BlockWidgetConfigActivity"

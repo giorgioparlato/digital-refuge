@@ -13,6 +13,13 @@ data class ChangelogEntry(val versionCode: Int, val versionName: String, val lin
 object Changelog {
     val entries: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            122,
+            "0.9.76",
+            listOf(
+                "Fixed tapping to unlock on the overlay lock screen flashing Android's original lock screen and bouncing back instead of opening the PIN/pattern prompt.",
+            ),
+        ),
+        ChangelogEntry(
             121,
             "0.9.75",
             listOf(

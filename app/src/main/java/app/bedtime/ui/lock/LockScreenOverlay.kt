@@ -114,7 +114,7 @@ internal class LockScreenOverlay(
     private val boxOpen = mutableStateOf(false)
 
     val isActive: Boolean get() = armed || contentActive
-    val isGating: Boolean get() = (armed || contentActive) && requireLogo
+    val isGating: Boolean get() = (armed || contentActive) && requireLogo && !inBouncer
 
     init {
         savedStateController.performAttach()
@@ -412,9 +412,10 @@ internal class LockScreenOverlay(
             service.passLockGate()
             return
         }
-        hideForBouncer()
         LockUnlockActivity.launch(
             service,
+            backgroundColor = bgColorArgb.toInt(),
+            onReady = { hideForBouncer() },
             onSucceeded = {
                 hide()
                 service.passLockGate()
@@ -477,9 +478,10 @@ internal class LockScreenOverlay(
             action()
             return
         }
-        hideForBouncer()
         LockUnlockActivity.launch(
             service,
+            backgroundColor = bgColorArgb.toInt(),
+            onReady = { hideForBouncer() },
             onSucceeded = {
                 action()
                 val locked = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
@@ -499,9 +501,10 @@ internal class LockScreenOverlay(
             action()
             return
         }
-        hideForBouncer()
         LockUnlockActivity.launch(
             service,
+            backgroundColor = bgColorArgb.toInt(),
+            onReady = { hideForBouncer() },
             onSucceeded = {
                 hide()
                 service.passLockGate()
