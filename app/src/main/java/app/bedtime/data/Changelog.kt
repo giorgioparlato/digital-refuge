@@ -13,6 +13,13 @@ data class ChangelogEntry(val versionCode: Int, val versionName: String, val lin
 object Changelog {
     val entries: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            123,
+            "0.9.77",
+            listOf(
+                "Dragging down from the top edge of the overlay lock screen now opens Quick Settings while locked (and the full notification shade once unlocked) instead of revealing Android's bare lock screen.",
+            ),
+        ),
+        ChangelogEntry(
             122,
             "0.9.76",
             listOf(

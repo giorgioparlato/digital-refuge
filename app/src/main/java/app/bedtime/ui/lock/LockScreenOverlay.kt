@@ -198,10 +198,7 @@ internal class LockScreenOverlay(
                                         onOpenRoute = { route -> unlockThen { service.startActivity(app.bedtime.MainActivity.intent(service, route)) } },
                                         onOpenIntent = { intent -> unlockThen { runCatching { service.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } } },
                                         boxOpen = boxOpen,
-                                        onShade = {
-                                            hide()
-                                            app.bedtime.service.BlockingState.globalAction(service, AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)
-                                        },
+                                        onShade = ::openShade,
                                     )
                                     OverlayModalLayer(modalHost)
                                     if (blackout.value) {
@@ -403,6 +400,19 @@ internal class LockScreenOverlay(
         val controller = composeView?.windowInsetsController ?: return
         val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
         controller.setSystemBarsAppearance(if (light) mask else 0, mask)
+    }
+
+    private fun openShade() {
+        val locked = service.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+        val action = if (locked) {
+            AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS
+        } else {
+            AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS
+        }
+        if (service.performGlobalAction(action)) {
+            hide()
+            if (!locked) service.passLockGate()
+        }
     }
 
     private fun openPhone() {

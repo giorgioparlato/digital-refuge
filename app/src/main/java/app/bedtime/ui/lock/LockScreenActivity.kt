@@ -615,7 +615,7 @@ internal fun LockScreen(
         when (action) {
             // A quick note and the look-up are one box now.
             HomeActions.NOTE, HomeActions.LOOKUP -> quickNote = true
-            HomeActions.NOTIFICATIONS -> BlockingState.globalAction(context, AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)
+            HomeActions.NOTIFICATIONS -> onShade?.invoke() ?: BlockingState.globalAction(context, AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)
             HomeActions.LOCK -> onScreenOff()
             // Today's entry needs the room, and the privacy, of the unlocked phone.
             HomeActions.JOURNAL -> onOpenRoute(app.bedtime.Routes.JOURNAL_TODAY)
