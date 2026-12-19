@@ -1,5 +1,8 @@
 package app.bedtime.ui.minimal
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -11,6 +14,14 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,6 +38,91 @@ import app.bedtime.data.HomeStyle
 import app.bedtime.ui.homestyle.palette
 
 /**
+ * Hosts sheets and top panels inline inside a WindowManager overlay (where Android forbids creating
+ * child Dialog / ModalBottomSheet windows with a Service context). Null inside Activities, which keep
+ * using normal Dialog / ModalBottomSheet windows.
+ */
+@Stable
+internal class OverlayModalHost {
+    internal class Entry(
+        val onDismiss: () -> Unit,
+        val bottomSheet: Boolean,
+        val content: @Composable () -> Unit,
+    )
+
+    internal val entries = mutableStateListOf<Entry>()
+    private var typingCount by mutableStateOf(0)
+
+    val needsFocus: Boolean get() = entries.isNotEmpty() || typingCount > 0
+
+    fun push(entry: Entry) {
+        entries.add(entry)
+    }
+
+    fun remove(entry: Entry) {
+        entries.remove(entry)
+    }
+
+    fun dismissTop(): Boolean {
+        val top = entries.lastOrNull() ?: return false
+        top.onDismiss()
+        return true
+    }
+
+    fun clearAll() {
+        entries.toList().forEach { it.onDismiss() }
+        entries.clear()
+        typingCount = 0
+    }
+
+    fun onTyping(active: Boolean) {
+        typingCount = (typingCount + if (active) 1 else -1).coerceAtLeast(0)
+    }
+}
+
+internal val LocalOverlayModalHost = staticCompositionLocalOf<OverlayModalHost?> { null }
+
+/** Renders any sheets or panels pushed onto [host], above the overlay's main content. */
+@Composable
+internal fun OverlayModalLayer(host: OverlayModalHost) {
+    host.entries.forEach { entry ->
+        if (entry.bottomSheet) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = entry.onDismiss,
+                    ),
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                        ),
+                ) {
+                    entry.content()
+                }
+            }
+        } else {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.35f)),
+            ) {
+                entry.content()
+            }
+        }
+    }
+}
+
+/**
  * A sheet from the bottom of the screen, for what a widget's tap or hold opens. Dragging it down, a
  * tap beside it or Back puts it away; a list inside it scrolls first, and only once it's back at its
  * top does a drag down move the sheet. Material's sheet carries the motion; the look is [HomeSheet]'s
@@ -35,6 +131,23 @@ import app.bedtime.ui.homestyle.palette
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun HomeSheetDialog(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    val overlayHost = LocalOverlayModalHost.current
+    if (overlayHost != null) {
+        val latestDismiss = androidx.compose.runtime.rememberUpdatedState(onDismiss)
+        val latestContent = androidx.compose.runtime.rememberUpdatedState(content)
+        val entry = remember {
+            OverlayModalHost.Entry(
+                onDismiss = { latestDismiss.value() },
+                bottomSheet = true,
+                content = { latestContent.value() },
+            )
+        }
+        DisposableEffect(overlayHost, entry) {
+            overlayHost.push(entry)
+            onDispose { overlayHost.remove(entry) }
+        }
+        return
+    }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),

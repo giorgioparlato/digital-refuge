@@ -171,21 +171,25 @@ class BlockerService : AccessibilityService() {
                 holdingUnlockForGate = false
                 val show = shouldShowLockScreen()
                 pendingLockGate = show
-                if (show) showLockScreen()
+                if (show) {
+                    lockOverlay?.showForSleep(lockBackgroundColor(), requireLogoMode = settings.homeStyle.lockRequireLogo)
+                } else {
+                    lockOverlay?.hide()
+                }
                 return
             }
-            // A phone without a lock: on is in; if a session started while asleep, ensure our lock screen is up.
+            // A phone without a lock: on is in; locked (or logo-gated), wake our accessibility overlay without occluding keyguard.
             if (intent.action == Intent.ACTION_SCREEN_ON) {
-                if (!isLockGateActive()) ensureRun()
-                if (shouldShowLockScreen() && getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true && !LockScreenActivity.isAlive) {
-                    showLockScreen()
-                }
+                handleScreenWake()
             }
             // Back in, so whatever is in front starts counting again (and may be due its pause).
             if (intent.action == Intent.ACTION_USER_PRESENT) {
                 if (isLockGateActive()) {
                     holdingUnlockForGate = true
+                    lockOverlay?.onScreenWake(lockBackgroundColor(), shouldShow = true, requireLogoMode = true)
                 } else {
+                    pendingLockGate = false
+                    lockOverlay?.hide()
                     completeUnlock()
                 }
             }
@@ -230,6 +234,8 @@ class BlockerService : AccessibilityService() {
         }
         ContextCompat.registerReceiver(this, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         receiverRegistered = true
+        lockOverlay = app.bedtime.ui.lock.LockScreenOverlay(this)
+        registerDisplayWatcher()
         ContextCompat.registerReceiver(
             this,
             zenReceiver,
@@ -263,6 +269,11 @@ class BlockerService : AccessibilityService() {
                 val nudgeChanged = it.runNudgeMinutes != settings.runNudgeMinutes
                 val rainChanged = it.homeStyle.rainAlert != settings.homeStyle.rainAlert || it.homeStyle.rainAlertMinute != settings.homeStyle.rainAlertMinute
                 settings = it
+                if (it.homeStyle.lockScreen || (it.homeScreen && it.homeStyle.lockAlways)) {
+                    lockOverlay?.attach(it.homeStyle.on(app.bedtime.data.Screen.LOCK).background)
+                } else {
+                    lockOverlay?.hide()
+                }
                 if (nudgeChanged) scheduleNudge()
                 if (rainChanged) RainAlarm.schedule(this@BlockerService, it.homeStyle)
                 limitTracker.limits = it.limits
@@ -390,8 +401,56 @@ class BlockerService : AccessibilityService() {
         if (wanted) greyscaleRetaken = true
     }
 
+    private var lockOverlay: app.bedtime.ui.lock.LockScreenOverlay? = null
     private var pendingLockGate = false
     private var holdingUnlockForGate = false
+    private var displayListenerRegistered = false
+    private var lastDisplayState = android.view.Display.STATE_UNKNOWN
+
+    private val displayListener = object : android.hardware.display.DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = Unit
+        override fun onDisplayRemoved(displayId: Int) = Unit
+        override fun onDisplayChanged(displayId: Int) {
+            if (displayId != android.view.Display.DEFAULT_DISPLAY) return
+            val state = getSystemService(android.hardware.display.DisplayManager::class.java)
+                ?.getDisplay(displayId)?.state ?: return
+            // Ignore refresh-rate, brightness, or rotation updates when the display power state hasn't changed.
+            if (state == lastDisplayState) return
+            val previous = lastDisplayState
+            lastDisplayState = state
+            when (state) {
+                android.view.Display.STATE_DOZE, android.view.Display.STATE_DOZE_SUSPEND -> {
+                    lockOverlay?.setDozeHidden(true)
+                }
+                android.view.Display.STATE_OFF -> {
+                    lockOverlay?.setDozeHidden(false)
+                }
+                android.view.Display.STATE_ON -> {
+                    lockOverlay?.setDozeHidden(false)
+                    if (previous != android.view.Display.STATE_UNKNOWN) {
+                        handleScreenWake()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun registerDisplayWatcher() {
+        if (displayListenerRegistered) return
+        val dm = getSystemService(android.hardware.display.DisplayManager::class.java) ?: return
+        lastDisplayState = dm.getDisplay(android.view.Display.DEFAULT_DISPLAY)?.state
+            ?: android.view.Display.STATE_UNKNOWN
+        dm.registerDisplayListener(displayListener, handler)
+        displayListenerRegistered = true
+    }
+
+    private fun unregisterDisplayWatcher() {
+        if (!displayListenerRegistered) return
+        getSystemService(android.hardware.display.DisplayManager::class.java)?.unregisterDisplayListener(displayListener)
+        displayListenerRegistered = false
+    }
+
+    private fun lockBackgroundColor(): Long = settings.homeStyle.on(app.bedtime.data.Screen.LOCK).background
 
     private fun shouldShowLockScreen(): Boolean {
         val inSession = state?.isActive == true && settings.homeStyle.lockScreen
@@ -406,21 +465,15 @@ class BlockerService : AccessibilityService() {
         return true
     }
 
-    /**
-     * Stages [LockScreenActivity] while the screen goes off so waking locked shows digital refuge's
-     * lock screen immediately without flashing Android's default lock screen first.
-     */
-    private fun showLockScreen() {
+    private fun handleScreenWake() {
+        val shouldShow = shouldShowLockScreen()
         val requireLogo = settings.homeStyle.lockRequireLogo
-        // Already staged at the top of the stack with the matching mode: no need to re-launch.
-        if (LockScreenActivity.isAlive && LockScreenActivity.activeRequireLogo == requireLogo) return
-        Problems.attempt("showing the lock screen") {
-            startActivity(LockScreenActivity.intent(this, requireLogo = requireLogo))
-        }
+        lockOverlay?.onScreenWake(lockBackgroundColor(), shouldShow = shouldShow, requireLogoMode = requireLogo)
+        if (!isLockGateActive()) ensureRun()
     }
 
     private fun isLockGateActive(): Boolean =
-        settings.homeStyle.lockRequireLogo && shouldShowLockScreen() && (pendingLockGate || LockScreenActivity.isGating)
+        settings.homeStyle.lockRequireLogo && shouldShowLockScreen() && (pendingLockGate || lockOverlay?.isGating == true)
 
     private fun completeUnlock(from: android.content.Context? = null) {
         lastPackage?.let(::settle)
@@ -435,9 +488,10 @@ class BlockerService : AccessibilityService() {
         releaseScope.launch { app.bedtime.data.Notes.syncIfWaiting(applicationContext, Repository.get(applicationContext)) }
     }
 
-    /** Called when the user deliberately passes refuge's lock screen (logo tap, app/notification open, or leaving unlocked). */
+    /** Called when the user deliberately passes refuge's lock screen (logo tap, app/notification open, or unlock). */
     fun passLockGate(from: android.content.Context? = null) {
         pendingLockGate = false
+        lockOverlay?.hide()
         val deferred = holdingUnlockForGate
         holdingUnlockForGate = false
         if (deferred) {
@@ -661,6 +715,9 @@ class BlockerService : AccessibilityService() {
      * unblocks apps.
      */
     override fun onUnbind(intent: Intent?): Boolean {
+        unregisterDisplayWatcher()
+        lockOverlay?.destroy()
+        lockOverlay = null
         pendingLockGate = false
         holdingUnlockForGate = false
         val context = applicationContext
@@ -680,6 +737,9 @@ class BlockerService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        unregisterDisplayWatcher()
+        lockOverlay?.destroy()
+        lockOverlay = null
         pendingLockGate = false
         holdingUnlockForGate = false
         BlockingState.service = null

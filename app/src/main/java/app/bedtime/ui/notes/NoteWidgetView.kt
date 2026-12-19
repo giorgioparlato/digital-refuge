@@ -123,6 +123,15 @@ fun NoteWidgetView(
         }
     }
     // Leaving typing: back, or the keyboard closing.
+    val overlayHost = app.bedtime.ui.minimal.LocalOverlayModalHost.current
+    androidx.compose.runtime.DisposableEffect(overlayHost, typing) {
+        if (overlayHost != null && typing) {
+            overlayHost.onTyping(true)
+            onDispose { overlayHost.onTyping(false) }
+        } else {
+            onDispose { }
+        }
+    }
     BackHandler(enabled = typing) { done() }
     val keyboardUp = WindowInsets.isImeVisible
     var keyboardSeen by remember { mutableStateOf(false) }

@@ -572,7 +572,7 @@ class LockScreenActivity : ComponentActivity() {
 }
 
 @Composable
-private fun LockScreen(
+internal fun LockScreen(
     onOpen: () -> Unit,
     onOpenApp: (String) -> Unit,
     onOpenNotification: (String) -> Unit,
@@ -588,6 +588,8 @@ private fun LockScreen(
     onOpenIntent: (Intent) -> Unit = {},
     /** Whether the quick note is open, kept by the screen. */
     boxOpen: androidx.compose.runtime.MutableState<Boolean> = remember { mutableStateOf(false) },
+    /** Pull down from the top edge for Android's notification shade. */
+    onShade: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val repo = remember { Repository.get(context) }
@@ -828,7 +830,7 @@ private fun LockScreen(
         onSwipe = { swipe -> style.lockGestures[swipe]?.let(runAction) ?: if (!style.lockRequireLogo) onOpen() else Unit },
         onDoubleTap = style.lockGestures[Swipe.DOUBLE_TAP]?.let { action -> { runAction(action) } },
         onClockDoubleTap = (style.lockGestures[Swipe.CLOCK_DOUBLE_TAP] ?: style.lockGestures[Swipe.DOUBLE_TAP])?.let { action -> { runAction(action) } },
-        onShade = { BlockingState.globalAction(context, AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS) },
+        onShade = onShade ?: { BlockingState.globalAction(context, AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS) },
         quote = Quotes.forPeriod(now, style.quoteRefresh, quoteOffset, prefs = settings.quotes),
         calendar = rememberCalendarLine(style, now, onLockScreen = true),
         onCalendar = { scope.launch { week = loadCalendarWeek(context, LocalDateTime.now()) } },
@@ -928,6 +930,15 @@ internal fun LockScreenContent(
 ) {
     var expanded by remember { mutableStateOf(initialExpanded) }
     var replying by remember { mutableStateOf(initialReplying) }
+    val overlayHost = app.bedtime.ui.minimal.LocalOverlayModalHost.current
+    androidx.compose.runtime.DisposableEffect(overlayHost, replying != null) {
+        if (overlayHost != null && replying != null) {
+            overlayHost.onTyping(true)
+            onDispose { overlayHost.onTyping(false) }
+        } else {
+            onDispose { }
+        }
+    }
     val p = style.palette()
     val requireLogo = style.lockRequireLogo
     val minDistance = with(LocalDensity.current) { 64.dp.toPx() }

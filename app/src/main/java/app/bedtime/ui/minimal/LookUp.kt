@@ -78,6 +78,41 @@ internal data class LookUpWith(val notes: Boolean = true, val elsewhere: NotesOp
  */
 @Composable
 internal fun TopPanel(onDismiss: () -> Unit, swipeAway: () -> Boolean = { true }, content: @Composable () -> Unit) {
+    val overlayHost = LocalOverlayModalHost.current
+    if (overlayHost != null) {
+        val latestDismiss = androidx.compose.runtime.rememberUpdatedState(onDismiss)
+        val latestSwipe = androidx.compose.runtime.rememberUpdatedState(swipeAway)
+        val latestContent = androidx.compose.runtime.rememberUpdatedState(content)
+        val entry = remember {
+            OverlayModalHost.Entry(
+                onDismiss = { latestDismiss.value() },
+                bottomSheet = false,
+                content = {
+                    val away = with(LocalDensity.current) { 48.dp.toPx() }
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .pointerInput(Unit) { detectTapGestures { latestDismiss.value() } }
+                            .pointerInput(Unit) {
+                                var travel = 0f
+                                detectVerticalDragGestures(
+                                    onDragStart = { travel = 0f },
+                                    onDragEnd = { if (abs(travel) > away && latestSwipe.value()) latestDismiss.value() },
+                                ) { _, dy -> travel += dy }
+                            }
+                            .safeDrawingPadding()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        contentAlignment = Alignment.TopCenter,
+                    ) { latestContent.value() }
+                },
+            )
+        }
+        androidx.compose.runtime.DisposableEffect(overlayHost, entry) {
+            overlayHost.push(entry)
+            onDispose { overlayHost.remove(entry) }
+        }
+        return
+    }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val away = with(LocalDensity.current) { 48.dp.toPx() }
         Box(
