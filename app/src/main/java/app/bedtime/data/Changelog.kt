@@ -13,6 +13,13 @@ data class ChangelogEntry(val versionCode: Int, val versionName: String, val lin
 object Changelog {
     val entries: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            120,
+            "0.9.74",
+            listOf(
+                "Restored instant digital refuge lock screen on wake (no flash of Android's default lock screen) while fixing the lit black screen on screen-off fingerprint unlock on Android 17 by letting the wake/unlock transition settle and closing cleanly.",
+            ),
+        ),
+        ChangelogEntry(
             119,
             "0.9.73",
             listOf(

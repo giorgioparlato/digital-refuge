@@ -168,30 +168,24 @@ class BlockerService : AccessibilityService() {
                 if (AutoBackup.due(settings, System.currentTimeMillis())) releaseScope.launch { AutoBackup.write(applicationContext) }
                 runClock.stop()
                 nudgeJob?.cancel()
-                lastLockLaunchAt = 0L
                 holdingUnlockForGate = false
                 val show = shouldShowLockScreen()
                 pendingLockGate = show
-                if (show) {
-                    showLockVeil(settings.homeStyle.on(app.bedtime.data.Screen.LOCK).background.toInt(), autoClear = false)
-                } else {
-                    clearLockVeil()
-                }
+                if (show) showLockScreen()
                 return
             }
-            // A phone without a lock: on is in; locked (or friction-gated), launch LockScreenActivity immediately under
-            // the staged sleep curtain (never occluding keyguard while asleep so side fingerprint wakes cleanly).
+            // A phone without a lock: on is in; if a session started while asleep, ensure our lock screen is up.
             if (intent.action == Intent.ACTION_SCREEN_ON) {
                 if (!isLockGateActive()) ensureRun()
-                onScreenWake()
+                if (shouldShowLockScreen() && getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true && !LockScreenActivity.isAlive) {
+                    showLockScreen()
+                }
             }
             // Back in, so whatever is in front starts counting again (and may be due its pause).
             if (intent.action == Intent.ACTION_USER_PRESENT) {
                 if (isLockGateActive()) {
                     holdingUnlockForGate = true
-                    onScreenWake()
                 } else {
-                    clearLockVeil()
                     completeUnlock()
                 }
             }
@@ -236,7 +230,6 @@ class BlockerService : AccessibilityService() {
         }
         ContextCompat.registerReceiver(this, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         receiverRegistered = true
-        registerDisplayWatcher()
         ContextCompat.registerReceiver(
             this,
             zenReceiver,
@@ -397,51 +390,8 @@ class BlockerService : AccessibilityService() {
         if (wanted) greyscaleRetaken = true
     }
 
-    private var lockVeil: android.view.View? = null
-    private val clearVeilRunnable = Runnable { clearLockVeil() }
-    private var lastLockLaunchAt = 0L
     private var pendingLockGate = false
     private var holdingUnlockForGate = false
-    private var displayListenerRegistered = false
-    private var lastDisplayState = android.view.Display.STATE_UNKNOWN
-
-    private val displayListener = object : android.hardware.display.DisplayManager.DisplayListener {
-        override fun onDisplayAdded(displayId: Int) = Unit
-        override fun onDisplayRemoved(displayId: Int) = Unit
-        override fun onDisplayChanged(displayId: Int) {
-            if (displayId != android.view.Display.DEFAULT_DISPLAY) return
-            val state = getSystemService(android.hardware.display.DisplayManager::class.java)
-                ?.getDisplay(displayId)?.state ?: return
-            // Ignore refresh-rate, brightness, or rotation changes while the display state hasn't transitioned.
-            if (state == lastDisplayState) return
-            val previous = lastDisplayState
-            lastDisplayState = state
-            when (state) {
-                // Keep AoD untouched if a user has it enabled; keep curtain ready while truly off.
-                android.view.Display.STATE_DOZE, android.view.Display.STATE_DOZE_SUSPEND -> {
-                    lockVeil?.visibility = android.view.View.GONE
-                }
-                android.view.Display.STATE_OFF -> {
-                    lockVeil?.visibility = android.view.View.VISIBLE
-                }
-                android.view.Display.STATE_ON -> {
-                    if (previous != android.view.Display.STATE_UNKNOWN) {
-                        lockVeil?.visibility = android.view.View.VISIBLE
-                        onScreenWake()
-                    }
-                }
-            }
-        }
-    }
-
-    private fun registerDisplayWatcher() {
-        if (displayListenerRegistered) return
-        val dm = getSystemService(android.hardware.display.DisplayManager::class.java) ?: return
-        lastDisplayState = dm.getDisplay(android.view.Display.DEFAULT_DISPLAY)?.state
-            ?: android.view.Display.STATE_UNKNOWN
-        dm.registerDisplayListener(displayListener, handler)
-        displayListenerRegistered = true
-    }
 
     private fun shouldShowLockScreen(): Boolean {
         val inSession = state?.isActive == true && settings.homeStyle.lockScreen
@@ -450,71 +400,27 @@ class BlockerService : AccessibilityService() {
         // While a navigation app gives directions, its own view shows over Android's lock screen; ours
         // would cover it. Without notification access, a navigation app in front when the screen went off.
         if (LockNotifications.navigating.value || lastPackage in LockNotifications.NAVIGATION_APPS) return false
-        // Never put a curtain or lock screen over an active phone call when the proximity sensor blanks the screen.
+        // Never cover an active phone call or incoming ring when the proximity sensor blanks the screen.
         val audio = getSystemService(android.media.AudioManager::class.java)
         if (audio != null && audio.mode != android.media.AudioManager.MODE_NORMAL) return false
         return true
     }
 
     /**
-     * Places a non-focusable, non-touchable accessibility overlay matching the lock screen's background
-     * colour so waking locked never flashes Android's default lock screen, while keeping Android's
-     * keyguard un-occluded (no Activity alive while asleep) so screen-off fingerprint unlocks cleanly.
+     * Stages [LockScreenActivity] while the screen goes off so waking locked shows digital refuge's
+     * lock screen immediately without flashing Android's default lock screen first.
      */
-    private fun showLockVeil(color: Int, autoClear: Boolean) {
-        handler.removeCallbacks(clearVeilRunnable)
-        val wm = getSystemService(android.view.WindowManager::class.java) ?: return
-        val existing = lockVeil
-        if (existing != null) {
-            existing.setBackgroundColor(color)
-            existing.visibility = android.view.View.VISIBLE
-            if (autoClear) handler.postDelayed(clearVeilRunnable, 1_200L)
-            return
+    private fun showLockScreen() {
+        val requireLogo = settings.homeStyle.lockRequireLogo
+        // Already staged at the top of the stack with the matching mode: no need to re-launch.
+        if (LockScreenActivity.isAlive && LockScreenActivity.activeRequireLogo == requireLogo) return
+        Problems.attempt("showing the lock screen") {
+            startActivity(LockScreenActivity.intent(this, requireLogo = requireLogo))
         }
-        val view = android.view.View(this).apply { setBackgroundColor(color) }
-        val params = android.view.WindowManager.LayoutParams(
-            android.view.WindowManager.LayoutParams.MATCH_PARENT,
-            android.view.WindowManager.LayoutParams.MATCH_PARENT,
-            android.view.WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-            android.graphics.PixelFormat.OPAQUE,
-        ).apply {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                fitInsetsTypes = 0
-                layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-            }
-        }
-        runCatching {
-            wm.addView(view, params)
-            lockVeil = view
-            if (autoClear) handler.postDelayed(clearVeilRunnable, 1_200L)
-        }
-    }
-
-    /** Removes the sleep/wake curtain unconditionally (on unlock, wake-without-lock, or shutdown). */
-    fun clearLockVeil() {
-        handler.removeCallbacks(clearVeilRunnable)
-        val view = lockVeil ?: return
-        lockVeil = null
-        runCatching { getSystemService(android.view.WindowManager::class.java)?.removeViewImmediate(view) }
-    }
-
-    /** Removes the curtain only while awake, so a closing LockScreenActivity never wipes a curtain just staged at SCREEN_OFF. */
-    fun clearLockVeilIfAwake() {
-        if (getSystemService(android.os.PowerManager::class.java)?.isInteractive == true) clearLockVeil()
     }
 
     private fun isLockGateActive(): Boolean =
-        settings.homeStyle.lockRequireLogo && shouldShowLockScreen() && (
-            pendingLockGate ||
-                LockScreenActivity.isVisible ||
-                (lastLockLaunchAt != 0L && android.os.SystemClock.elapsedRealtime() - lastLockLaunchAt < 1_200L)
-            )
+        settings.homeStyle.lockRequireLogo && shouldShowLockScreen() && (pendingLockGate || LockScreenActivity.isGating)
 
     private fun completeUnlock(from: android.content.Context? = null) {
         lastPackage?.let(::settle)
@@ -532,8 +438,6 @@ class BlockerService : AccessibilityService() {
     /** Called when the user deliberately passes refuge's lock screen (logo tap, app/notification open, or leaving unlocked). */
     fun passLockGate(from: android.content.Context? = null) {
         pendingLockGate = false
-        lastLockLaunchAt = 0L
-        clearLockVeil()
         val deferred = holdingUnlockForGate
         holdingUnlockForGate = false
         if (deferred) {
@@ -541,33 +445,6 @@ class BlockerService : AccessibilityService() {
         } else {
             noticedUnlock(from)
         }
-    }
-
-    /**
-     * Screen just woke: if unlocked (e.g. side fingerprint from screen off) and logo-gating is off,
-     * drop the curtain at once; if locked (or logo-gating is on for this wake), arm the curtain's safety
-     * timeout and start [LockScreenActivity] under it.
-     */
-    private fun onScreenWake() {
-        val keyguard = getSystemService(KeyguardManager::class.java)
-        val requireLogo = settings.homeStyle.lockRequireLogo
-        if (!shouldShowLockScreen()) {
-            pendingLockGate = false
-            clearLockVeil()
-            return
-        }
-        val locked = keyguard?.isKeyguardLocked == true
-        if (!locked && (!requireLogo || !pendingLockGate)) {
-            clearLockVeil()
-            return
-        }
-        if (LockScreenActivity.isVisible) return
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (now - lastLockLaunchAt < 600L) return
-        lastLockLaunchAt = now
-        pendingLockGate = false
-        showLockVeil(settings.homeStyle.on(app.bedtime.data.Screen.LOCK).background.toInt(), autoClear = true)
-        Problems.attempt("showing the lock screen") { startActivity(LockScreenActivity.intent(this, requireLogo = requireLogo)) }
     }
 
     /** When "how do you feel now?" was last asked, so it's never asked twice in a row. */
@@ -691,7 +568,6 @@ class BlockerService : AccessibilityService() {
      * window after the lock has gone. Once each time the screen was off.
      */
     fun noticedUnlock(from: android.content.Context? = null) {
-        clearLockVeil()
         if (!lockedSinceOff) return
         lockedSinceOff = false
         askWhyAfterUnlock(from)
@@ -787,7 +663,6 @@ class BlockerService : AccessibilityService() {
     override fun onUnbind(intent: Intent?): Boolean {
         pendingLockGate = false
         holdingUnlockForGate = false
-        clearLockVeil()
         val context = applicationContext
         BlockingState.service = null
         // Being switched off is exactly when the alarm matters: nothing else will be left running
@@ -805,13 +680,8 @@ class BlockerService : AccessibilityService() {
     }
 
     override fun onDestroy() {
-        if (displayListenerRegistered) {
-            getSystemService(android.hardware.display.DisplayManager::class.java)?.unregisterDisplayListener(displayListener)
-            displayListenerRegistered = false
-        }
         pendingLockGate = false
         holdingUnlockForGate = false
-        clearLockVeil()
         BlockingState.service = null
         pendingSettle?.let(handler::removeCallbacks)
         limitTracker.stop()
