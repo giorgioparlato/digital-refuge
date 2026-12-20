@@ -13,6 +13,13 @@ data class ChangelogEntry(val versionCode: Int, val versionName: String, val lin
 object Changelog {
     val entries: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            125,
+            "0.9.79",
+            listOf(
+                "Hardened the lock screen curtain against flashing Android's default lock screen after overnight idle, memory trims, rotation, or cold wakes: re-warms its buffer on resize/memory trim/unlock, recovers if detached, waits for LockScreenActivity to gain window focus plus a brief settle beat before lifting, and only hides during doze when Always-On Display is enabled.",
+            ),
+        ),
+        ChangelogEntry(
             124,
             "0.9.78",
             listOf(

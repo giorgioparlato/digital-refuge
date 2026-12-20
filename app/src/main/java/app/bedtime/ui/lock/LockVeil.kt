@@ -23,6 +23,9 @@ import app.bedtime.data.Problems
  * Android's default lock screen (layer 17) from layer 30 at 0 ms on wake while `LockScreenActivity`
  * stays closed during sleep (preventing Android 17's screen-off fingerprint black screen) and opens
  * cleanly on wake underneath the curtain.
+ *
+ * Re-warms its surface after memory trims (`onTrimMemory`) or size/configuration changes (rotation)
+ * and self-heals if WindowManager ever detaches the view or rejects a layout update.
  */
 internal class LockVeil(
     private val service: AccessibilityService,
@@ -31,14 +34,30 @@ internal class LockVeil(
     private val autoHide = Runnable { hide() }
 
     private var windowManager: WindowManager? = null
-    private var view: View? = null
+    private var view: CurtainView? = null
     private var params: WindowManager.LayoutParams? = null
     private var attached = false
     private var initialDrawDone = false
+    private var needsRewarm = false
 
     private var shown = false
     private var dozeHidden = false
     private var currentColor = 0xFF0E0D0C.toInt()
+    private var predrawGen = 0
+    private var activePredrawListener: ViewTreeObserver.OnDrawListener? = null
+
+    private inner class CurtainView(context: Context) : View(context) {
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            if (w > 0 && h > 0 && (oldw != 0 || oldh != 0) && this === view && attached) {
+                if (!shown) {
+                    triggerPredraw(this)
+                } else {
+                    needsRewarm = true
+                }
+            }
+        }
+    }
 
     /** Attaches the curtain while awake (invisible, pass-through) so its surface buffer is drawn before sleep. */
     fun attach(color: Int) {
@@ -60,7 +79,18 @@ internal class LockVeil(
             service
         }
         val lp = buildParams(alpha = INITIAL_PREDRAW_ALPHA)
-        val curtain = View(windowContext).apply { setBackgroundColor(color) }
+        val curtain = CurtainView(windowContext).apply {
+            setBackgroundColor(color)
+            addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) = Unit
+                override fun onViewDetachedFromWindow(v: View) {
+                    if (view === v && attached) {
+                        Problems.note("lock screen curtain detached by system")
+                        clearWindowRefs()
+                    }
+                }
+            })
+        }
 
         val primaryWm = windowContext.getSystemService(WindowManager::class.java)
         val fallbackWm = service.getSystemService(WindowManager::class.java)
@@ -79,7 +109,9 @@ internal class LockVeil(
         view = curtain
         params = lp
         attached = true
-        schedulePredrawDrop(curtain)
+        initialDrawDone = false
+        needsRewarm = false
+        triggerPredraw(curtain)
     }
 
     /** Keeps the pre-drawn hidden surface synced if the user changes their lock screen background colour. */
@@ -88,10 +120,50 @@ internal class LockVeil(
         currentColor = color
         val v = view ?: return
         v.setBackgroundColor(color)
-        if (attached && !shown) {
-            initialDrawDone = false
-            syncAlpha()
-            schedulePredrawDrop(v)
+        if (attached) {
+            if (!shown) {
+                triggerPredraw(v)
+            } else {
+                needsRewarm = true
+            }
+        }
+    }
+
+    /**
+     * Re-warms the hidden curtain buffer after Android trims GPU resources (`onTrimMemory`) or
+     * changes configuration/rotation. If the device is asleep or the curtain is up, defers the
+     * repaint until the next awake `hide()` / `ensureWarm()`.
+     */
+    fun onMemoryTrim(color: Int, awake: Boolean) {
+        currentColor = color
+        val v = view
+        if (!attached || v == null) {
+            if (awake) attach(color)
+            return
+        }
+        v.setBackgroundColor(color)
+        if (awake && !shown) {
+            triggerPredraw(v)
+        } else {
+            needsRewarm = true
+        }
+    }
+
+    fun onConfigChanged(color: Int, awake: Boolean) {
+        onMemoryTrim(color, awake)
+    }
+
+    /** Ensures the curtain is attached and freshly painted while awake (e.g. right after unlock). */
+    fun ensureWarm(color: Int) {
+        if (!attached) {
+            attach(color)
+            return
+        }
+        val colorChanged = currentColor != color
+        updateColor(color)
+        val v = view
+        if (!colorChanged && v != null && !shown && (needsRewarm || !initialDrawDone)) {
+            triggerPredraw(v)
         }
     }
 
@@ -101,7 +173,11 @@ internal class LockVeil(
         if (!attached) attach(color) else updateColor(color)
         shown = true
         dozeHidden = false
-        syncAlpha()
+        if (!syncAlpha() && !attached) {
+            attach(color)
+            shown = true
+            syncAlpha()
+        }
     }
 
     /** Screen just woke locked (or logo-gated): keep the curtain up with a failsafe timeout while LockScreenActivity draws. */
@@ -110,7 +186,11 @@ internal class LockVeil(
         if (!attached) attach(color) else updateColor(color)
         shown = true
         dozeHidden = false
-        syncAlpha()
+        if (!syncAlpha() && !attached) {
+            attach(color)
+            shown = true
+            syncAlpha()
+        }
         handler.postDelayed(autoHide, timeoutMs)
     }
 
@@ -126,7 +206,12 @@ internal class LockVeil(
         handler.removeCallbacks(autoHide)
         shown = false
         dozeHidden = false
-        syncAlpha()
+        val v = view
+        if (attached && v != null && needsRewarm) {
+            triggerPredraw(v)
+        } else {
+            syncAlpha()
+        }
     }
 
     fun destroy() {
@@ -135,39 +220,68 @@ internal class LockVeil(
         dozeHidden = false
         val v = view
         val wm = windowManager
-        view = null
-        windowManager = null
-        params = null
-        attached = false
+        clearWindowRefs()
         if (v != null && wm != null) {
             runCatching { wm.removeViewImmediate(v) }
         }
     }
 
-    private fun schedulePredrawDrop(v: View) {
+    private fun clearWindowRefs() {
+        view?.let(::clearPredrawListener)
+        predrawGen++
+        view = null
+        windowManager = null
+        params = null
+        attached = false
+        initialDrawDone = false
+        needsRewarm = false
+    }
+
+    private fun clearPredrawListener(v: View) {
+        val prev = activePredrawListener ?: return
+        activePredrawListener = null
+        if (v.viewTreeObserver.isAlive) {
+            v.viewTreeObserver.removeOnDrawListener(prev)
+        }
+    }
+
+    private fun triggerPredraw(v: View) {
+        clearPredrawListener(v)
+        initialDrawDone = false
+        needsRewarm = false
+        if (!syncAlpha()) return
+        val gen = ++predrawGen
         var drawn = false
         val listener = object : ViewTreeObserver.OnDrawListener {
             override fun onDraw() {
                 if (drawn) return
                 drawn = true
                 v.post {
+                    if (activePredrawListener === this) activePredrawListener = null
                     if (v.viewTreeObserver.isAlive) v.viewTreeObserver.removeOnDrawListener(this)
                 }
+                // Wait two animation frames so RenderThread commits and SurfaceFlinger latches the buffer
+                // before alpha drops from 0.004f to 0f.
                 v.postOnAnimation {
-                    initialDrawDone = true
-                    syncAlpha()
+                    v.postOnAnimation {
+                        if (gen == predrawGen && view === v && attached) {
+                            initialDrawDone = true
+                            syncAlpha()
+                        }
+                    }
                 }
             }
         }
+        activePredrawListener = listener
         v.viewTreeObserver.addOnDrawListener(listener)
         v.postInvalidateOnAnimation()
     }
 
-    private fun syncAlpha() {
-        val wm = windowManager ?: return
-        val v = view ?: return
-        val lp = params ?: return
-        if (!attached) return
+    private fun syncAlpha(): Boolean {
+        val wm = windowManager ?: return false
+        val v = view ?: return false
+        val lp = params ?: return false
+        if (!attached) return false
         val targetAlpha = when {
             shown && !dozeHidden -> 1f
             !initialDrawDone -> INITIAL_PREDRAW_ALPHA
@@ -175,8 +289,14 @@ internal class LockVeil(
         }
         if (lp.alpha != targetAlpha) {
             lp.alpha = targetAlpha
-            runCatching { wm.updateViewLayout(v, lp) }
+            val updated = runCatching { wm.updateViewLayout(v, lp) }
+            if (updated.isFailure) {
+                Problems.note("updating the lock screen curtain", updated.exceptionOrNull())
+                destroy()
+                return false
+            }
         }
+        return true
     }
 
     private fun buildParams(alpha: Float): WindowManager.LayoutParams =

@@ -271,8 +271,8 @@ class BlockerService : AccessibilityService() {
                 val nudgeChanged = it.runNudgeMinutes != settings.runNudgeMinutes
                 val rainChanged = it.homeStyle.rainAlert != settings.homeStyle.rainAlert || it.homeStyle.rainAlertMinute != settings.homeStyle.rainAlertMinute
                 settings = it
-                if (it.homeStyle.lockScreen || (it.homeScreen && it.homeStyle.lockAlways)) {
-                    lockVeil?.attach(it.homeStyle.on(app.bedtime.data.Screen.LOCK).background.toInt())
+                if (shouldKeepLockVeil()) {
+                    lockVeil?.ensureWarm(lockBackgroundColor().toInt())
                 } else {
                     lockVeil?.hide()
                 }
@@ -423,7 +423,7 @@ class BlockerService : AccessibilityService() {
             lastDisplayState = state
             when (state) {
                 android.view.Display.STATE_DOZE, android.view.Display.STATE_DOZE_SUSPEND -> {
-                    lockVeil?.setDozeHidden(true)
+                    if (isAlwaysOnDisplayEnabled()) lockVeil?.setDozeHidden(true)
                 }
                 android.view.Display.STATE_OFF -> {
                     lockVeil?.setDozeHidden(false)
@@ -454,6 +454,29 @@ class BlockerService : AccessibilityService() {
     }
 
     private fun lockBackgroundColor(): Long = settings.homeStyle.on(app.bedtime.data.Screen.LOCK).background
+
+    private fun shouldKeepLockVeil(): Boolean =
+        settings.homeStyle.lockScreen || (settings.homeScreen && settings.homeStyle.lockAlways)
+
+    private fun isAlwaysOnDisplayEnabled(): Boolean =
+        runCatching { android.provider.Settings.Secure.getInt(contentResolver, "doze_always_on", 0) == 1 }
+            .getOrDefault(false)
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN && shouldKeepLockVeil()) {
+            val awake = getSystemService(PowerManager::class.java)?.isInteractive == true
+            lockVeil?.onMemoryTrim(lockBackgroundColor().toInt(), awake = awake)
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (shouldKeepLockVeil()) {
+            val awake = getSystemService(PowerManager::class.java)?.isInteractive == true
+            lockVeil?.onConfigChanged(lockBackgroundColor().toInt(), awake = awake)
+        }
+    }
 
     fun hideLockVeil() {
         lockVeil?.hide()
@@ -511,6 +534,7 @@ class BlockerService : AccessibilityService() {
             )
 
     private fun completeUnlock(from: android.content.Context? = null) {
+        if (shouldKeepLockVeil()) lockVeil?.ensureWarm(lockBackgroundColor().toInt())
         lastPackage?.let(::settle)
         runClock.start(System.currentTimeMillis())
         scheduleNudge()

@@ -146,6 +146,16 @@ class LockScreenActivity : ComponentActivity() {
     private var closedForSleep = false
     private var userLeft = false
     private var exiting = false
+    private val veilHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var awaitingVeilHandoff = false
+    private var firstDrawDone = false
+    private var activeDrawListener: android.view.ViewTreeObserver.OnDrawListener? = null
+    private val clearVeilRunnable = Runnable {
+        if (awaitingVeilHandoff && !closedForSleep && !exiting && !isFinishing) {
+            awaitingVeilHandoff = false
+            BlockingState.service?.hideLockVeilIfAwake()
+        }
+    }
 
     private val screenEvents = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -183,6 +193,8 @@ class LockScreenActivity : ComponentActivity() {
             return
         }
         isGating = requireLogo
+        awaitingVeilHandoff = true
+        firstDrawDone = false
         val initialBg = cached?.homeStyle?.on(Screen.LOCK)?.background ?: lastLockBackground
         if (initialBg != null) {
             window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(initialBg.toInt()))
@@ -251,6 +263,9 @@ class LockScreenActivity : ComponentActivity() {
         closedForSleep = false
         userLeft = false
         exiting = false
+        cancelVeilHandoff()
+        awaitingVeilHandoff = true
+        firstDrawDone = false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
         }
@@ -262,12 +277,20 @@ class LockScreenActivity : ComponentActivity() {
         leaveIfUnlocked()
         if (!isFinishing && !exiting) {
             isVisible = true
-            clearVeilAfterFirstDraw()
+            if (awaitingVeilHandoff) startVeilHandoff()
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && awaitingVeilHandoff && firstDrawDone && !closedForSleep && !exiting && !isFinishing) {
+            scheduleVeilClear(VEIL_SETTLE_MS)
         }
     }
 
     override fun onPause() {
         isVisible = false
+        cancelVeilHandoff()
         super.onPause()
     }
 
@@ -276,25 +299,48 @@ class LockScreenActivity : ComponentActivity() {
         userLeft = true
     }
 
-    private fun clearVeilAfterFirstDraw() {
+    private fun startVeilHandoff() {
+        firstDrawDone = false
         val decor = window.decorView
-        var cleared = false
+        removeActiveDrawListener()
+        var drawn = false
         val listener = object : android.view.ViewTreeObserver.OnDrawListener {
             override fun onDraw() {
-                if (cleared) return
-                cleared = true
-                decor.post {
-                    if (decor.viewTreeObserver.isAlive) {
-                        decor.viewTreeObserver.removeOnDrawListener(this)
-                    }
-                }
+                if (drawn) return
+                drawn = true
+                decor.post { removeActiveDrawListener(this) }
                 decor.postOnAnimation {
-                    if (!closedForSleep) BlockingState.service?.hideLockVeilIfAwake()
+                    if (!awaitingVeilHandoff || closedForSleep || exiting || isFinishing) return@postOnAnimation
+                    firstDrawDone = true
+                    // Wait for window focus (Android's keyguard-occlude transition handed focus to us)
+                    // plus a short settle beat; fall back after 450 ms if focus is delayed.
+                    scheduleVeilClear(if (hasWindowFocus()) VEIL_SETTLE_MS else VEIL_FOCUS_FALLBACK_MS)
                 }
             }
         }
+        activeDrawListener = listener
         decor.viewTreeObserver.addOnDrawListener(listener)
         decor.postInvalidateOnAnimation()
+    }
+
+    private fun scheduleVeilClear(delayMs: Long) {
+        veilHandler.removeCallbacks(clearVeilRunnable)
+        veilHandler.postDelayed(clearVeilRunnable, delayMs)
+    }
+
+    private fun cancelVeilHandoff() {
+        veilHandler.removeCallbacks(clearVeilRunnable)
+        removeActiveDrawListener()
+    }
+
+    private fun removeActiveDrawListener(expected: android.view.ViewTreeObserver.OnDrawListener? = null) {
+        val listener = activeDrawListener ?: return
+        if (expected != null && listener !== expected) return
+        activeDrawListener = null
+        val decor = window?.decorView ?: return
+        if (decor.viewTreeObserver.isAlive) {
+            decor.viewTreeObserver.removeOnDrawListener(listener)
+        }
     }
 
     /**
@@ -315,6 +361,8 @@ class LockScreenActivity : ComponentActivity() {
         exiting = true
         isVisible = false
         isGating = false
+        awaitingVeilHandoff = false
+        cancelVeilHandoff()
         if (blackout.value) wake()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(false)
@@ -328,6 +376,8 @@ class LockScreenActivity : ComponentActivity() {
     override fun onDestroy() {
         isVisible = false
         isGating = false
+        awaitingVeilHandoff = false
+        cancelVeilHandoff()
         if (!closedForSleep) BlockingState.service?.hideLockVeilIfAwake()
         if (receiverRegistered) {
             unregisterReceiver(screenEvents)
@@ -337,6 +387,11 @@ class LockScreenActivity : ComponentActivity() {
     }
 
     private fun openPhone() {
+        if (awaitingVeilHandoff) {
+            awaitingVeilHandoff = false
+            cancelVeilHandoff()
+            BlockingState.service?.hideLockVeilIfAwake()
+        }
         val keyguard = getSystemService(KeyguardManager::class.java)
         if (!keyguard.isKeyguardLocked) {
             exitCleanly(passGate = true)
@@ -519,6 +574,8 @@ class LockScreenActivity : ComponentActivity() {
 
     companion object {
         private const val EXTRA_REQUIRE_LOGO = "require_logo"
+        private const val VEIL_SETTLE_MS = 120L
+        private const val VEIL_FOCUS_FALLBACK_MS = 450L
 
         @Volatile
         internal var lastLockBackground: Long? = null
