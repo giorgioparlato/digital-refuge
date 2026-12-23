@@ -870,6 +870,8 @@ data class AppSettings(
     val whyAppQuestions: List<String>? = null,
     /** Moods to tap when answering and in the microjournal, for the mood tracker; null keeps the suggested ones. */
     val moodsOn: Boolean = true,
+    /** Whether moods start open (shown) or folded behind “how do you feel?” in journaling prompts before opening an app or unlocking. */
+    val promptMoodsShown: Boolean = true,
     val moodTags: List<String>? = null,
     /** Each mood's colour, one of [Why.TONES], picked when the mood is made; moods not in it take [Why.toneOf]'s. */
     val moodColours: Map<String, String>? = null,

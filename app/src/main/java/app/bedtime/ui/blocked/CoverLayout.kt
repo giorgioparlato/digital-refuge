@@ -16,8 +16,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -106,37 +108,46 @@ internal fun CoverLayout(
             .padding(horizontal = 28.dp, vertical = 24.dp),
     ) {
         where?.let { CoverWhereLine(it) }
-        Spacer(Modifier.weight(1f))
-        Box(Modifier.fillMaxWidth(), contentAlignment = if (emblemCentered) Alignment.Center else Alignment.CenterStart) { emblem() }
-        Spacer(Modifier.height(if (emblemCentered) 30.dp else 24.dp))
-        if (count != null) {
-            CoverCount(count)
-            Spacer(Modifier.height(12.dp))
-        }
-        if (message != null) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = c.textMuted)
-            Spacer(Modifier.height(14.dp))
-            Text("“$message”", fontSize = 28.sp, fontWeight = FontWeight.Light, lineHeight = 36.sp, color = c.textNormal)
-            if (body != null) {
-                Spacer(Modifier.height(14.dp))
-                Text(body, style = MaterialTheme.typography.bodyLarge, color = c.textMuted)
-            }
-        } else {
-            Text(title, fontSize = titleSize, fontWeight = FontWeight.Light, lineHeight = titleSize * 1.25f, color = c.textNormal)
-            if (body != null) {
+        // Vertically centered when everything fits; scrolls safely if large fonts or split-screen overflow,
+        // so the primary and secondary actions at the foot can never be pushed off-screen.
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(vertical = 16.dp),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = if (emblemCentered) Alignment.Center else Alignment.CenterStart) { emblem() }
+            Spacer(Modifier.height(if (emblemCentered) 30.dp else 24.dp))
+            if (count != null) {
+                CoverCount(count)
                 Spacer(Modifier.height(12.dp))
-                Text(body, style = MaterialTheme.typography.bodyLarge, color = c.textMuted)
+            }
+            if (message != null) {
+                Text(title, style = MaterialTheme.typography.bodyLarge, color = c.textMuted)
+                Spacer(Modifier.height(14.dp))
+                Text("“$message”", fontSize = 28.sp, fontWeight = FontWeight.Light, lineHeight = 36.sp, color = c.textNormal)
+                if (body != null) {
+                    Spacer(Modifier.height(14.dp))
+                    Text(body, style = MaterialTheme.typography.bodyLarge, color = c.textMuted)
+                }
+            } else {
+                Text(title, fontSize = titleSize, fontWeight = FontWeight.Light, lineHeight = titleSize * 1.25f, color = c.textNormal)
+                if (body != null) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(body, style = MaterialTheme.typography.bodyLarge, color = c.textMuted)
+                }
+            }
+            if (question != null) {
+                Spacer(Modifier.height(10.dp))
+                Text(question, style = MaterialTheme.typography.bodyLarge, color = c.textNormal)
+            }
+            if (extra != null) {
+                Spacer(Modifier.height(26.dp))
+                extra()
             }
         }
-        if (question != null) {
-            Spacer(Modifier.height(10.dp))
-            Text(question, style = MaterialTheme.typography.bodyLarge, color = c.textNormal)
-        }
-        if (extra != null) {
-            Spacer(Modifier.height(26.dp))
-            extra()
-        }
-        Spacer(Modifier.weight(1.3f))
         SoftPillButton(primary.label, onClick = primary.onClick, enabled = primary.enabled, modifier = Modifier.fillMaxWidth())
         secondary.forEachIndexed { i, action ->
             QuietButton(action.label, Modifier.padding(top = if (i == 0) 4.dp else 0.dp), enabled = action.enabled, onClick = action.onClick)

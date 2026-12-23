@@ -91,6 +91,7 @@ internal fun PauseScreen(
             moods = app.bedtime.data.Why.moods(loaded),
             toneOf = { app.bedtime.data.Why.toneOf(loaded, it) },
             minWords = askWords,
+            moodsInitiallyOpen = loaded.promptMoodsShown,
             onPutDown = { words, moods ->
                 keep(words, moods, false)
                 onHome()

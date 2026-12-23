@@ -73,8 +73,8 @@ object OffCover {
         val minutes = Repository.get(context).settings.first().offCoverMinutes ?: return
         if (BlockingState.isOn(context)) return
         val session = withTimeoutOrNull(5_000) { Engine.state(context).filterNotNull().first() }
-        if (session?.isActive == true || !TakeoverOverlay.canShow(context)) {
-            // A session's own cover is up, or the cover can't be drawn: look again later.
+        if (session?.isActive == true || !TakeoverOverlay.canShow(context) || TakeoverOverlay.inCall(context)) {
+            // A session's own cover is up, a call is on, or the cover can't be drawn: look again later.
             schedule(context, minutes)
             return
         }

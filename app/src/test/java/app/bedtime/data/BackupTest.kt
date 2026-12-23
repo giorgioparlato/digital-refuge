@@ -98,4 +98,56 @@ class BackupTest {
         val here = listOf(UsageDay(2L, unlocks = 9), UsageDay(3L, unlocks = 1))
         assertEquals(listOf(3, 9, 1), Repository.merged(file, here).map { it.unlocks })
     }
+
+    @Test
+    fun unrelatedJsonObjectsAreRefusedInsteadOfWipingSettings() {
+        assertNull(Backup.decode("{}"))
+        assertNull(Backup.decode("""{"name":"obsidian","version":"1.0.0"}"""))
+        assertNull(Backup.decode("""{"version":1}"""))
+        assertNull(Backup.decode("""{"version":1,"exportedAt":10,"schedules":{},"settings":{}}"""))
+        assertNull(Backup.decode("""{"kind":"digital refuge sealed backup","salt":"truncated"}"""))
+    }
+
+    @Test
+    fun oversizedFileIsRefusedBeforeDecoding() {
+        val big = ByteArray(128) { 'a'.code.toByte() }
+        assertNull(Backup.readText(big.inputStream(), maxBytes = 64))
+        assertEquals("hello", Backup.readText("hello".byteInputStream(), maxBytes = 64))
+    }
+
+    @Test
+    fun restoreKeepsOnboardedAndDropsStaleDeviceLocalUrisAndMissingModel() {
+        val here = AppSettings(onboarded = true, backupFolder = "content://here/backup", lastBackupAt = 42L, backupJournal = true)
+        val fromBackup = AppSettings(
+            onboarded = false,
+            backupFolder = "content://old/backup",
+            voiceOn = true,
+            voiceFolder = "content://old/voice",
+            voiceModel = "ggml-base.bin",
+            notesExportFolder = "content://old/export",
+            notesAutoExport = true,
+            obsidianVault = "content://old/vault",
+            filesFolders = listOf("content://old/files", "content://kept/files"),
+            noteTargets = listOf(NoteTarget("Inbox", "content://old/inbox.md"), NoteTarget("Kept", "content://kept/file.md")),
+        )
+        val cleaned = Repository.sanitizedForRestore(
+            fromBackup = fromBackup,
+            here = here,
+            canReadUri = { it.startsWith("content://kept/") },
+            canWriteUri = { it.startsWith("content://kept/") },
+            hasWhisperModel = false,
+        )
+        assertTrue(cleaned.onboarded)
+        assertEquals("content://here/backup", cleaned.backupFolder)
+        assertEquals(42L, cleaned.lastBackupAt)
+        assertTrue(cleaned.backupJournal)
+        assertNull(cleaned.voiceFolder)
+        assertNull(cleaned.voiceModel)
+        assertFalse(Voice.ready(cleaned))
+        assertNull(cleaned.notesExportFolder)
+        assertFalse(cleaned.notesAutoExport)
+        assertNull(cleaned.obsidianVault)
+        assertEquals(listOf("content://kept/files"), cleaned.filesFolders)
+        assertEquals(listOf("content://kept/file.md"), cleaned.noteTargets.map { it.uri })
+    }
 }

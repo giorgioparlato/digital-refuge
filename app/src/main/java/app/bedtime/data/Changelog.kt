@@ -13,6 +13,19 @@ data class ChangelogEntry(val versionCode: Int, val versionName: String, val lin
 object Changelog {
     val entries: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            126,
+            "0.9.80",
+            listOf(
+                "Added an option (under Moods and journal prompt settings) to choose whether moods start shown open or folded behind “how do you feel?” when asked to journal before opening an app or unlocking.",
+                "Kept full-screen session reminders portrait and scrollable, stopped them from keeping the screen awake indefinitely, and hid them during phone calls.",
+                "Improved Do Not Disturb on Android 15+ so sessions activate reliably even over manual Priority mode, respect stricter system modes, and release cleanly when sessions end.",
+                "Hardened backups against invalid or oversized files, blocked restoring during an active session, and cleaned up device-specific folder and voice-model paths on restore.",
+                "Made turning off optional features in Choose features (launcher, lock screen, microjournal) take effect everywhere immediately, and closed daily app limit pause loopholes.",
+                "Protected the lock-screen notification reader from crashing on malformed notifications from other apps, and updated the on-device Whisper library for 16 KB memory-page devices.",
+                "Fixed setup and everyday glitches: restoring colour when backing out of the greyscale preview, reliable onboarding finish and usage-access links, emergency dialer fallback, rich-text sharing, newly placed block widgets, and fresh check-in popups.",
+            ),
+        ),
+        ChangelogEntry(
             125,
             "0.9.79",
             listOf(

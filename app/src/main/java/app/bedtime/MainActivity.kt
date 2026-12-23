@@ -199,7 +199,7 @@ class MainActivity : ComponentActivity() {
         app.bedtime.voice.VoiceFiling.resume(this)
         // "Add to microjournal" in the share menu, as the microjournal is switched on or off.
         lifecycleScope.launch {
-            app.bedtime.data.Repository.get(this@MainActivity).settings.map { it.journalOn }.distinctUntilChanged()
+            app.bedtime.data.Repository.get(this@MainActivity).settings.map { app.bedtime.data.Features.journalActive(it) }.distinctUntilChanged()
                 .collect { app.bedtime.ui.minimal.ShareActivity.syncJournalShare(this@MainActivity, it) }
         }
         if (savedInstanceState == null) pendingRoute.value = intent.getStringExtra(EXTRA_ROUTE)

@@ -107,10 +107,11 @@ class BlockWidget : AppWidgetProvider() {
             runCatching { manager.requestPinAppWidget(ComponentName(context, BlockWidget::class.java), null, placed) }
         }
 
-        /** Redraws every block widget to match the current blocks and sessions. */
-        suspend fun updateAll(context: Context) {
+        /** Redraws every block widget (and any newly configured [extraIds]) to match current blocks and sessions. */
+        suspend fun updateAll(context: Context, extraIds: IntArray = intArrayOf()) {
             val manager = AppWidgetManager.getInstance(context) ?: return
-            val ids = manager.getAppWidgetIds(ComponentName(context, BlockWidget::class.java))
+            val ids = (manager.getAppWidgetIds(ComponentName(context, BlockWidget::class.java)).toList() +
+                extraIds.filter { it != AppWidgetManager.INVALID_APPWIDGET_ID }).distinct()
             if (ids.isEmpty()) return
             val repo = Repository.get(context)
             val schedules = repo.schedules.first()

@@ -40,5 +40,31 @@ class FeaturesTest {
         assertTrue(Features.summary(focusOnly).startsWith("Focus only"))
     }
 
+    @Test
+    fun disablingLauncherLockScreenOrJournalTurnsOffRuntimeBehavior() {
+        val active = AppSettings(
+            homeScreen = true,
+            journalOn = true,
+            homeStyle = HomeStyle(lockScreen = true, lockAlways = true),
+        )
+        assertTrue(Features.everydayLauncherOn(active))
+        assertTrue(Features.lockScreenInSessionOn(active))
+        assertTrue(Features.lockScreenAlwaysOn(active))
+        assertTrue(Features.journalActive(active))
+
+        val withoutLauncher = Features.with(active, RefugeFeature.LAUNCHER, false)
+        assertFalse(withoutLauncher.homeScreen)
+        assertFalse(Features.everydayLauncherOn(withoutLauncher))
+        assertFalse(Features.lockScreenAlwaysOn(withoutLauncher))
+        assertTrue(Features.lockScreenInSessionOn(withoutLauncher))
+
+        val withoutLock = Features.with(active, RefugeFeature.LOCK_SCREEN, false)
+        assertFalse(Features.lockScreenInSessionOn(withoutLock))
+        assertFalse(Features.lockScreenAlwaysOn(withoutLock))
+
+        val withoutJournal = Features.with(active, RefugeFeature.JOURNAL, false)
+        assertFalse(Features.journalActive(withoutJournal))
+    }
+
     private fun freshSettings() = AppSettings()
 }

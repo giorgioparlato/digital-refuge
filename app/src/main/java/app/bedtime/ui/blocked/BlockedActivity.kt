@@ -75,7 +75,9 @@ class BlockedActivity : ComponentActivity() {
                     mode == MODE_LIMIT && pkg != null -> key(pkg, limitId, outOfOpens) {
                         LimitScreen(pkg, limitId.orEmpty(), onHome = ::goHome, onFinish = ::finish, opens = outOfOpens)
                     }
-                    else -> BlockedScreen(pkg, guardingSettings, onHome = ::goHome, onFinish = ::finish)
+                    else -> key(pkg, guardingSettings) {
+                        BlockedScreen(pkg, guardingSettings, onHome = ::goHome, onFinish = ::finish)
+                    }
                 }
             }
         }
@@ -235,6 +237,7 @@ internal fun CoverJournalLine(about: String, onKept: () -> Unit, onBack: () -> U
         moods = app.bedtime.data.Why.moods(loaded),
         toneOf = { app.bedtime.data.Why.toneOf(loaded, it) },
         keeping = true,
+        moodsInitiallyOpen = loaded.promptMoodsShown,
         onPutDown = { _, _ -> onBack() },
         onGoOn = { words, moods ->
             scope.launch {

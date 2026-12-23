@@ -34,6 +34,7 @@ class LockNotificationListener : NotificationListenerService(), LockNotification
     private val labels = ConcurrentHashMap<String, String>()
 
     override fun onDestroy() {
+        if (LockNotifications.listener === this) LockNotifications.listener = null
         worker.quitSafely()
         super.onDestroy()
     }
@@ -77,59 +78,71 @@ class LockNotificationListener : NotificationListenerService(), LockNotification
     private fun read() {
         val active = runCatching { activeNotifications }.getOrNull() ?: return
         // Directions being given: refuge's lock screen leaves the screen to the navigation app's own.
-        LockNotifications.publishNavigating(active.any { LockNotifications.isNavigation(it.notification.category, it.isOngoing, it.packageName) })
+        LockNotifications.publishNavigating(
+            active.any { sbn ->
+                runCatching { LockNotifications.isNavigation(sbn.notification.category, sbn.isOngoing, sbn.packageName) }.getOrDefault(false)
+            },
+        )
         // A clock app's running timer, read before anything is filtered: it's ongoing, so it never shows as a notification here.
         // refuge's own countdown, to a session's end, is no timer.
         Timers.publishClock(
             active.mapNotNull { sbn ->
-                if (sbn.packageName == packageName) return@mapNotNull null
-                val extras = sbn.notification.extras ?: return@mapNotNull null
-                Timers.countdownEnd(extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER), extras.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN), sbn.notification.`when`)
+                runCatching {
+                    if (sbn.packageName == packageName) return@runCatching null
+                    val extras = sbn.notification.extras ?: return@runCatching null
+                    Timers.countdownEnd(
+                        extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER),
+                        extras.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN),
+                        sbn.notification.`when`,
+                    )
+                }.getOrNull()
             },
         )
-        val ranking = currentRanking
+        val ranking = runCatching { currentRanking }.getOrNull()
         val showOnLock = readSecure("lock_screen_show_notifications")
         val allowPrivate = readSecure("lock_screen_allow_private_notifications")
         val list = active.mapNotNull { sbn ->
-            val n = sbn.notification
-            val rank = Ranking().takeIf { ranking?.getRanking(sbn.key, it) == true } ?: return@mapNotNull null
-            if (!LockNotifications.worthShowing(sbn.packageName, packageName, sbn.isClearable, n.flags and Notification.FLAG_GROUP_SUMMARY != 0, rank.importance, n.channelId)) {
-                return@mapNotNull null
-            }
-            if (!LockNotifications.getsThrough(rank.suppressedVisualEffects, rank.matchesInterruptionFilter(), Build.VERSION.SDK_INT)) {
-                return@mapNotNull null
-            }
-            val detail = LockNotifications.detail(n.visibility, rank.channel?.lockscreenVisibility ?: Ranking.VISIBILITY_NO_OVERRIDE, showOnLock, allowPrivate)
-            if (detail == NoteDetail.HIDE) return@mapNotNull null
-            // Private ones show what the app chose to make public, if anything, and nothing more is read.
-            val full = detail == NoteDetail.FULL
-            val shown = if (full) n else n.publicVersion
-            val style = if (full) NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n) else null
-            val lines = style?.messages.orEmpty()
-                .mapNotNull { m -> m.text?.toString()?.takeIf { it.isNotBlank() }?.let { NoteLine(m.person?.name?.toString(), it) } }
-            val title = shown?.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.takeIf { it.isNotBlank() }
-            held[sbn.key] = n
-            LockNotification(
-                key = sbn.key,
-                packageName = sbn.packageName,
-                app = appLabel(sbn.packageName),
-                title = title,
-                text = shown?.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.takeIf { it.isNotBlank() },
-                postedAt = sbn.postTime,
-                detail = detail,
-                contentIntent = n.contentIntent,
-                autoCancel = n.flags and Notification.FLAG_AUTO_CANCEL != 0,
-                body = if (full) n.extras?.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.takeIf { it.isNotBlank() } else null,
-                messages = lines.takeLast(5),
-                actions = if (full) buttons(n) else emptyList(),
-                conversation = n.shortcutId,
-                who = if (full && style != null) style.conversationTitle?.toString() ?: lines.lastOrNull()?.sender ?: title else null,
-                count = lines.size.coerceAtLeast(1),
-                missedCall = n.category == CATEGORY_MISSED_CALL,
-                people = peopleIn(n, style ?: NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n)),
-                ours = sbn.packageName == packageName,
-                group = style?.takeIf { it.isGroupConversation }?.conversationTitle?.toString()?.takeIf { it.isNotBlank() },
-            )
+            runCatching {
+                val n = sbn.notification
+                val rank = Ranking().takeIf { ranking?.getRanking(sbn.key, it) == true } ?: return@runCatching null
+                if (!LockNotifications.worthShowing(sbn.packageName, packageName, sbn.isClearable, n.flags and Notification.FLAG_GROUP_SUMMARY != 0, rank.importance, n.channelId)) {
+                    return@runCatching null
+                }
+                if (!LockNotifications.getsThrough(rank.suppressedVisualEffects, rank.matchesInterruptionFilter(), Build.VERSION.SDK_INT)) {
+                    return@runCatching null
+                }
+                val detail = LockNotifications.detail(n.visibility, rank.channel?.lockscreenVisibility ?: Ranking.VISIBILITY_NO_OVERRIDE, showOnLock, allowPrivate)
+                if (detail == NoteDetail.HIDE) return@runCatching null
+                // Private ones show what the app chose to make public, if anything, and nothing more is read.
+                val full = detail == NoteDetail.FULL
+                val shown = if (full) n else n.publicVersion
+                val style = if (full) runCatching { NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n) }.getOrNull() else null
+                val lines = style?.messages.orEmpty()
+                    .mapNotNull { m -> m.text?.toString()?.takeIf { it.isNotBlank() }?.let { NoteLine(m.person?.name?.toString(), it) } }
+                val title = shown?.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.takeIf { it.isNotBlank() }
+                held[sbn.key] = n
+                LockNotification(
+                    key = sbn.key,
+                    packageName = sbn.packageName,
+                    app = appLabel(sbn.packageName),
+                    title = title,
+                    text = shown?.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.takeIf { it.isNotBlank() },
+                    postedAt = sbn.postTime,
+                    detail = detail,
+                    contentIntent = n.contentIntent,
+                    autoCancel = n.flags and Notification.FLAG_AUTO_CANCEL != 0,
+                    body = if (full) n.extras?.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.takeIf { it.isNotBlank() } else null,
+                    messages = lines.takeLast(5),
+                    actions = if (full) buttons(n) else emptyList(),
+                    conversation = n.shortcutId,
+                    who = if (full && style != null) style.conversationTitle?.toString() ?: lines.lastOrNull()?.sender ?: title else null,
+                    count = lines.size.coerceAtLeast(1),
+                    missedCall = n.category == CATEGORY_MISSED_CALL,
+                    people = peopleIn(n, style ?: runCatching { NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n) }.getOrNull()),
+                    ours = sbn.packageName == packageName,
+                    group = style?.takeIf { it.isGroupConversation }?.conversationTitle?.toString()?.takeIf { it.isNotBlank() },
+                )
+            }.getOrNull()
         }
         held.keys.retainAll(active.map { it.key }.toSet())
         LockNotifications.publish(list.sortedByDescending { it.postedAt })
@@ -142,8 +155,10 @@ class LockNotificationListener : NotificationListenerService(), LockNotification
     private fun peopleIn(n: Notification, style: NotificationCompat.MessagingStyle?): List<String> {
         val extras = n.extras ?: return emptyList()
         val listed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            @Suppress("DEPRECATION")
-            extras.getParcelableArrayList<android.app.Person>(Notification.EXTRA_PEOPLE_LIST).orEmpty().mapNotNull { it.name?.toString() }
+            runCatching {
+                @Suppress("DEPRECATION")
+                extras.getParcelableArrayList<android.app.Person>(Notification.EXTRA_PEOPLE_LIST).orEmpty().mapNotNull { it.name?.toString() }
+            }.getOrDefault(emptyList())
         } else {
             emptyList()
         }

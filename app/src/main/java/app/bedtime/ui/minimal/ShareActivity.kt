@@ -34,7 +34,11 @@ class ShareActivity : ComponentActivity() {
                     val journal = journalWith(app, repo, scope, s)
                     // Shared straight to the microjournal: how you feel, or skip, and it's in.
                     if (intent.component?.className == JOURNAL_SHARE && journal != null) {
-                        JournalShareDialog(shared, s.homeStyle, journal, onDismiss = { finish() })
+                        if (shared.isBlank()) {
+                            androidx.compose.runtime.LaunchedEffect(Unit) { finish() }
+                        } else {
+                            JournalShareDialog(shared, s.homeStyle, journal, onDismiss = { finish() })
+                        }
                         return@ProvideAppIcons
                     }
                     QuickNoteDialog(
@@ -68,8 +72,8 @@ class ShareActivity : ComponentActivity() {
 
     /** What was shared: its subject first, when there's one the text doesn't already have. */
     private fun sharedText(intent: Intent): String {
-        val text = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty().trim()
-        val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty().trim()
+        val text = runCatching { intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString() }.getOrNull().orEmpty().trim()
+        val subject = runCatching { intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT)?.toString() }.getOrNull().orEmpty().trim()
         return if (subject.isNotEmpty() && subject !in text) "$subject\n$text".trim() else text
     }
 }

@@ -159,9 +159,15 @@ object Limits {
             opensLooser(old, new) ||
             isLooser(old.unlock, new.unlock)
 
-    /** Typing swapped for a wait, less to type, or a pause that grows less with each open. */
+    /**
+     * Typing swapped for a wait or journal, a wait swapped for a journal, a worded journal swapped for
+     * a plain wait, fewer words or characters required, or a pause that grows less with each open.
+     */
     private fun pauseLooser(old: LimitRules, new: LimitRules): Boolean =
-        (old.pauseKind == PauseKind.TYPING && new.pauseKind == PauseKind.WAIT) ||
+        (old.pauseKind == PauseKind.TYPING && new.pauseKind != PauseKind.TYPING) ||
+            (old.pauseKind == PauseKind.WAIT && new.pauseKind == PauseKind.ASK) ||
+            (old.pauseKind == PauseKind.ASK && new.pauseKind == PauseKind.WAIT && old.askWords > 0) ||
+            (old.pauseKind == PauseKind.ASK && new.pauseKind == PauseKind.ASK && new.askWords < old.askWords) ||
             (old.pauseKind == PauseKind.TYPING && new.pauseKind == PauseKind.TYPING && new.pauseTextLength < old.pauseTextLength) ||
             new.pauseGrowth < old.pauseGrowth
 

@@ -20,6 +20,10 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,24 +49,28 @@ import java.time.LocalDate
  * kept with the app and the stretch's length; or skip, with a tap beside it. Off until asked for.
  */
 class WorthActivity : ComponentActivity() {
+    private var pkg by mutableStateOf<String?>(null)
+    private var seconds by mutableLongStateOf(0L)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val pkg = intent.getStringExtra(EXTRA_APP)
-        val seconds = intent.getLongExtra(EXTRA_SECONDS, 0L)
-        val label = pkg?.let { AppCatalog.label(this, it).lowercase() } ?: "the phone"
+        read(intent)
         val repo = Repository.get(this)
-        val answer = { worth: Boolean ->
-            lifecycleScope.launch {
-                withContext(NonCancellable) {
-                    repo.addWorth(WorthAnswer(LocalDate.now().toEpochDay(), pkg, seconds, worth, System.currentTimeMillis()))
-                }
-                finish()
-            }
-            Unit
-        }
         setContent {
             BedtimeTheme {
                 val c = Obsidian.colors
+                val currentPkg = pkg
+                val currentSeconds = seconds
+                val label = currentPkg?.let { AppCatalog.label(this, it).lowercase() } ?: "the phone"
+                val answer = { worth: Boolean ->
+                    lifecycleScope.launch {
+                        withContext(NonCancellable) {
+                            repo.addWorth(WorthAnswer(LocalDate.now().toEpochDay(), currentPkg, currentSeconds, worth, System.currentTimeMillis()))
+                        }
+                        finish()
+                    }
+                    Unit
+                }
                 Box(
                     Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f)).clickable(onClickLabel = "skip") { finish() }.safeDrawingPadding(),
                     contentAlignment = Alignment.BottomCenter,
@@ -77,13 +85,24 @@ class WorthActivity : ComponentActivity() {
                             .padding(22.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        Text("${seconds / 60} min on $label", style = MaterialTheme.typography.bodyMedium, color = c.textMuted)
+                        Text("${currentSeconds / 60} min on $label", style = MaterialTheme.typography.bodyMedium, color = c.textMuted)
                         Text("Was it worth it?", fontSize = 22.sp, fontWeight = FontWeight.Light, color = c.textNormal)
                         WorthChoice(picked = null, onPick = answer)
                     }
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        read(intent)
+    }
+
+    private fun read(intent: Intent) {
+        pkg = intent.getStringExtra(EXTRA_APP)
+        seconds = intent.getLongExtra(EXTRA_SECONDS, 0L)
     }
 
     companion object {

@@ -27,13 +27,26 @@ object Features {
 
     /** [settings] with [feature] switched [on] or off; underlying data stays untouched. */
     fun with(settings: AppSettings, feature: RefugeFeature, on: Boolean): AppSettings = when (feature) {
-        RefugeFeature.LAUNCHER -> settings.copy(featureLauncher = on)
+        RefugeFeature.LAUNCHER -> settings.copy(featureLauncher = on, homeScreen = if (on) settings.homeScreen else false)
         RefugeFeature.LOCK_SCREEN -> settings.copy(featureLockScreen = on)
         RefugeFeature.NOTES -> settings.copy(featureNotes = on)
         RefugeFeature.JOURNAL -> settings.copy(featureJournal = on)
         RefugeFeature.HABITS -> settings.copy(featureHabits = on)
         RefugeFeature.VOICE -> settings.copy(featureVoice = on)
     }
+
+    /** Whether refuge's everyday launcher is both switched on and enabled in Choose features. */
+    fun everydayLauncherOn(settings: AppSettings): Boolean = settings.homeScreen && isOn(settings, RefugeFeature.LAUNCHER)
+
+    /** Whether refuge's lock screen should appear during sessions. */
+    fun lockScreenInSessionOn(settings: AppSettings): Boolean = isOn(settings, RefugeFeature.LOCK_SCREEN) && settings.homeStyle.lockScreen
+
+    /** Whether refuge's lock screen should appear outside sessions too (requires everyday launcher). */
+    fun lockScreenAlwaysOn(settings: AppSettings): Boolean =
+        isOn(settings, RefugeFeature.LOCK_SCREEN) && everydayLauncherOn(settings) && settings.homeStyle.lockAlways
+
+    /** Whether the microjournal is both switched on and enabled in Choose features. */
+    fun journalActive(settings: AppSettings): Boolean = settings.journalOn && isOn(settings, RefugeFeature.JOURNAL)
 
     /** Whether a home/lock widget [module] belongs to an enabled feature. */
     fun moduleAllowed(settings: AppSettings, module: Module): Boolean = when (module) {

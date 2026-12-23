@@ -192,7 +192,7 @@ fun StatsScreen(
         months = months,
         rule = settings?.let { HourlyUse.rule(it) } ?: HourRule(5),
         labels = labels,
-        onAllowAccess = { runCatching { context.startActivity(UsageReader.accessIntent(context)) } },
+        onAllowAccess = { UsageReader.openAccessSettings(context) },
         versus = settings?.statsVersus ?: app.bedtime.data.Versus.LAST,
         onVersus = { v -> scope.launch { repo.updateSettings { it.copy(statsVersus = v) } } },
         homeStyle = settings?.homeStyle ?: app.bedtime.data.HomeStyle(),

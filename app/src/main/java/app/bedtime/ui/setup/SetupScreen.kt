@@ -126,10 +126,13 @@ fun SetupScreen(onBack: () -> Unit, onAlwaysAvailable: () -> Unit) {
         onPreview = {
             previewing = true
             scope.launch {
-                GreyscaleController.apply(context, true)
-                delay(5_000)
-                GreyscaleController.apply(context, false)
-                previewing = false
+                try {
+                    GreyscaleController.apply(context, true)
+                    delay(5_000)
+                } finally {
+                    GreyscaleController.apply(context, false)
+                    previewing = false
+                }
             }
         },
         onOpenDnd = { context.tryStart(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) },

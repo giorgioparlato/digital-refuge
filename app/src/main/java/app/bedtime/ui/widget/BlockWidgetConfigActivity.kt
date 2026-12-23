@@ -70,15 +70,18 @@ class BlockWidgetConfigActivity : ComponentActivity() {
                     onPick = { block ->
                         scope.launch {
                             repo.updateSettings { it.copy(widgetBlocks = it.widgetBlocks + (widgetId.toString() to block.id)) }
-                            BlockWidget.updateAll(activity)
+                            BlockWidget.updateAll(activity, intArrayOf(widgetId))
                             setResult(RESULT_OK, result(widgetId))
                             finish()
                         }
                     },
                     onCreate = {
-                        setResult(RESULT_OK, result(widgetId))
-                        startActivity(MainActivity.intent(activity, Routes.CREATE))
-                        finish()
+                        scope.launch {
+                            BlockWidget.updateAll(activity, intArrayOf(widgetId))
+                            setResult(RESULT_OK, result(widgetId))
+                            startActivity(MainActivity.intent(activity, Routes.CREATE))
+                            finish()
+                        }
                     },
                     onBack = ::finish,
                 )

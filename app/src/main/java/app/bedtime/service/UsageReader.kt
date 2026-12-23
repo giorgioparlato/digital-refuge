@@ -33,6 +33,16 @@ object UsageReader {
     fun accessIntent(context: Context): Intent =
         Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.fromParts("package", context.packageName, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
+    /** Opens Android's usage access page, falling back to the general list on older or custom ROMs. */
+    fun openAccessSettings(context: Context) {
+        val attempts = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) add(accessIntent(context))
+            add(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            add(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+        attempts.firstOrNull { intent -> runCatching { context.startActivity(intent) }.isSuccess }
+    }
+
     /**
      * Apps whose time isn't phone use: the home screens, refuge's own home and lock screens among them.
      * The rest of refuge (notes, insights, settings) counts like any app.

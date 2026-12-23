@@ -38,6 +38,8 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -72,26 +74,32 @@ import java.time.LocalDateTime
  * pause, not a wall.
  */
 class WhyActivity : ComponentActivity() {
-    private var settings = AppSettings()
+    private var settings by mutableStateOf<AppSettings?>(null)
+    private var pkg by mutableStateOf<String?>(null)
+    private var minWords by mutableIntStateOf(0)
+    private var promptSeq by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val pkg = intent.getStringExtra(EXTRA_APP)
+        read(intent)
         onBackPressedDispatcher.addCallback(this) { finish() }
-        lifecycleScope.launch {
-            settings = Repository.get(this@WhyActivity).settings.first()
-            setContent {
-                BedtimeTheme {
-                    val question = remember { Why.ask(Why.questions(settings)) }
+        lifecycleScope.launch { settings = Repository.get(this@WhyActivity).settings.first() }
+        setContent {
+            BedtimeTheme {
+                val loaded = settings ?: return@BedtimeTheme
+                key(promptSeq) {
+                    val question = remember { Why.ask(Why.questions(loaded)) }
+                    val appPkg = pkg
                     WhyScreen(
                         question = question,
-                        moods = Why.moods(settings),
-                        toneOf = { Why.toneOf(settings, it) },
-                        minWords = intent.getIntExtra(EXTRA_WORDS, 0),
+                        moods = Why.moods(loaded),
+                        toneOf = { Why.toneOf(loaded, it) },
+                        minWords = minWords,
+                        moodsInitiallyOpen = loaded.promptMoodsShown,
                         onPutDown = { words, moods ->
                             keep(question, words, moods, wentOn = false)
-                            putDown(pkg)
+                            putDown(appPkg)
                         },
                         onGoOn = { words, moods ->
                             keep(question, words, moods, wentOn = true)
@@ -101,6 +109,19 @@ class WhyActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        read(intent)
+        lifecycleScope.launch { settings = Repository.get(this@WhyActivity).settings.first() }
+    }
+
+    private fun read(intent: Intent) {
+        pkg = intent.getStringExtra(EXTRA_APP)
+        minWords = intent.getIntExtra(EXTRA_WORDS, 0)
+        promptSeq++
     }
 
     /** The answer, in today's microjournal entry, when there's anything to it; written even as the screen goes. */
@@ -153,6 +174,8 @@ internal fun WhyScreen(
     minWords: Int = 0,
     /** A line for the microjournal rather than an answer before going on: keep it, or never mind. */
     keeping: Boolean = false,
+    /** Whether mood chips start expanded; when false, they start folded behind “how do you feel?”. */
+    moodsInitiallyOpen: Boolean = true,
 ) {
     val c = Obsidian.colors
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -212,8 +235,8 @@ internal fun WhyScreen(
             }
             if (moods.isNotEmpty()) {
                 Spacer(Modifier.height(14.dp))
-                // Open to start with; folded into a line saying how you feel once the keyboard comes up, a tap to open again.
-                var moodsOpen by remember { mutableStateOf(true) }
+                // Open or folded at first as chosen in Moods settings; folds into a single line once the keyboard comes up.
+                var moodsOpen by rememberSaveable(moodsInitiallyOpen) { mutableStateOf(moodsInitiallyOpen) }
                 androidx.compose.runtime.LaunchedEffect(typing) { if (typing) moodsOpen = false }
                 Text(
                     (if (picked.isEmpty()) "how do you feel?" else "feeling " + picked.joinToString(", ")) + if (moodsOpen) " ‹" else " ›",

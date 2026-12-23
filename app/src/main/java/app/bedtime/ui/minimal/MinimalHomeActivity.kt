@@ -232,8 +232,10 @@ private fun MinimalHomeScreen(
     val loadedSettings by repo.settings.collectAsStateWithLifecycle(initialValue = null)
     val settings = loadedSettings ?: AppSettings()
     val occurrence = state?.minimalOccurrence
+    // The session shown in the pill: the minimal one, or any other that's on.
+    val session = occurrence ?: state?.active?.maxByOrNull { it.end }
     // Your home screen all the time, or only the minimal one during sessions.
-    val asHome = launchedAsHome || settings.homeScreen
+    val asHome = app.bedtime.data.Features.everydayLauncherOn(settings) || (launchedAsHome && app.bedtime.service.HomeRole.isDefault(context))
     var actionsFor by remember { mutableStateOf<AppEntry?>(null) }
     var unlocking by rememberSaveable { mutableStateOf(false) }
     var emergency by rememberSaveable { mutableStateOf(false) }
@@ -322,6 +324,8 @@ private fun MinimalHomeScreen(
         // Not your home screen, it's only for minimal sessions: once none runs, it goes.
         if (state != null && loadedSettings != null && occurrence == null && !asHome) onFinish()
     }
+    LaunchedEffect(occurrence) { if (occurrence == null) unlocking = false }
+    LaunchedEffect(session) { if (session == null) emergency = false }
     // Home pressed while already here: back to the start, as home screens do.
     LaunchedEffect(homePresses) {
         if (homePresses == 0) return@LaunchedEffect
@@ -363,8 +367,6 @@ private fun MinimalHomeScreen(
         Surface(Modifier.fillMaxSize(), color = style.palette().background) { }
         return
     }
-    // The session shown in the pill: the minimal one, or any other that's on.
-    val session = occurrence ?: state?.active?.maxByOrNull { it.end }
     val shownQuote = Quotes.forPeriod(now, style.quoteRefresh, quoteOffset, settings.quotes)
     // What the drawer and its search can open: in a session, its apps and the always-available ones;
     // otherwise everything you haven't hidden.
@@ -602,10 +604,16 @@ private fun MinimalHomeScreen(
             BackHandler { emergency = false }
             EmergencyContent(
                 onBack = { emergency = false },
-                onCall = { SystemApps.dialerPackage(context)?.let { AppCatalog.launch(context, it) } },
+                onCall = {
+                    if (SystemApps.dialerPackage(context)?.let { AppCatalog.launch(context, it) } != true) {
+                        runCatching { context.startActivity(Intent(Intent.ACTION_DIAL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    }
+                },
                 onOpenRefuge = { AppCatalog.launch(context, context.packageName) },
                 onPauseBlocking = {
-                    if (!BlockingState.pause(session.schedule.breakMinutes)) context.startActivity(BlockingState.accessibilityIntent())
+                    if (!BlockingState.pause(session.schedule.breakMinutes)) {
+                        runCatching { context.startActivity(BlockingState.accessibilityIntent()) }
+                    }
                     emergency = false
                 },
                 breakMinutes = session.schedule.breakMinutes,
@@ -613,10 +621,11 @@ private fun MinimalHomeScreen(
             )
         }
         unlocking && occurrence != null -> Surface(Modifier.fillMaxSize(), color = c.bgPrimary) {
+            BackHandler { unlocking = false }
             key(occurrence.schedule.id) {
                 UnlockFlow(
                     occurrence,
-                    onUnlocked = { },
+                    onUnlocked = { unlocking = false },
                     onCancel = { unlocking = false },
                     modifier = Modifier
                         .fillMaxSize()
@@ -658,13 +667,16 @@ private fun MinimalHomeScreen(
             onOpenHabits = { runCatching { context.startActivity(app.bedtime.MainActivity.intent(context, app.bedtime.Routes.HABITS)) } },
             onOpenInsights = { runCatching { context.startActivity(app.bedtime.MainActivity.intent(context, app.bedtime.Routes.INSIGHTS)) } },
             // Held: straight to writing, as the notes tab and focus's notes button offer.
-            notesShortcuts = listOf<Pair<String, () -> Unit>>(
-                "New note" to { runCatching { context.startActivity(app.bedtime.MainActivity.intent(context, app.bedtime.Routes.note(java.util.UUID.randomUUID().toString()))) } },
-                "Today's microjournal" to { runCatching { context.startActivity(app.bedtime.MainActivity.intent(context, app.bedtime.Routes.JOURNAL_TODAY)) } },
-                "Add a to-do" to { addingTodo = true },
-            ) + listOfNotNull(
-                ("Record a voice note" to { context.startActivity(app.bedtime.voice.RecordActivity.intent(context)) }).takeIf { app.bedtime.data.Voice.ready(settings) },
-            ),
+            notesShortcuts = buildList {
+                add("New note" to { runCatching { context.startActivity(app.bedtime.MainActivity.intent(context, app.bedtime.Routes.note(java.util.UUID.randomUUID().toString()))) }; Unit })
+                if (app.bedtime.data.Features.isOn(settings, app.bedtime.data.RefugeFeature.JOURNAL)) {
+                    add("Today's microjournal" to { runCatching { context.startActivity(app.bedtime.MainActivity.intent(context, app.bedtime.Routes.JOURNAL_TODAY)) }; Unit })
+                }
+                add("Add a to-do" to { addingTodo = true })
+                if (app.bedtime.data.Voice.ready(settings)) {
+                    add("Record a voice note" to { context.startActivity(app.bedtime.voice.RecordActivity.intent(context)) })
+                }
+            },
             onWidgetHold = { holding = it },
             onScreenHold = { screenSheet = true },
             allowedModules = Module.entries.filter { app.bedtime.data.Features.moduleAllowed(settings, it) }.toSet(),

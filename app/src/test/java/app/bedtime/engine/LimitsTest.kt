@@ -169,11 +169,19 @@ class LimitsTest {
     fun easingThePauseWaitsForMidnight() {
         val typing = app.bedtime.data.LimitRules(apps = setOf("x"), pauseSeconds = 10, pauseKind = app.bedtime.data.PauseKind.TYPING, pauseTextLength = 60, pauseGrowth = 50)
         assertTrue(Limits.isLooser(typing, typing.copy(pauseKind = app.bedtime.data.PauseKind.WAIT)))
+        assertTrue(Limits.isLooser(typing, typing.copy(pauseKind = app.bedtime.data.PauseKind.ASK)))
         assertTrue(Limits.isLooser(typing, typing.copy(pauseTextLength = 40)))
         assertTrue(Limits.isLooser(typing, typing.copy(pauseGrowth = 25)))
+        val wait = app.bedtime.data.LimitRules(apps = setOf("x"), pauseSeconds = 15, pauseKind = app.bedtime.data.PauseKind.WAIT)
+        assertTrue(Limits.isLooser(wait, wait.copy(pauseKind = app.bedtime.data.PauseKind.ASK, askWords = 0)))
+        val askWorded = app.bedtime.data.LimitRules(apps = setOf("x"), pauseSeconds = 10, pauseKind = app.bedtime.data.PauseKind.ASK, askWords = 30)
+        assertTrue(Limits.isLooser(askWorded, askWorded.copy(askWords = 10)))
+        assertTrue(Limits.isLooser(askWorded, askWorded.copy(pauseKind = app.bedtime.data.PauseKind.WAIT)))
         // Harder is fine at once.
         assertFalse(Limits.isLooser(typing, typing.copy(pauseTextLength = 100, pauseGrowth = 100)))
         assertFalse(Limits.isLooser(typing.copy(pauseKind = app.bedtime.data.PauseKind.WAIT), typing))
+        assertFalse(Limits.isLooser(askWorded.copy(askWords = 0), askWorded.copy(pauseKind = app.bedtime.data.PauseKind.WAIT)))
+        assertFalse(Limits.isLooser(askWorded.copy(askWords = 10), askWorded))
     }
 
     private val counted = social.copy(rules = social.rules.copy(dailyMinutes = null, dailyOpens = 3))

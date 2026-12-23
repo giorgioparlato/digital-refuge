@@ -4,7 +4,9 @@ import app.bedtime.data.Problems
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.pm.ActivityInfo
 import android.graphics.PixelFormat
+import android.media.AudioManager
 import android.provider.Settings
 import android.view.View
 import android.view.WindowManager
@@ -47,6 +49,10 @@ object TakeoverOverlay {
 
     fun canShow(context: Context): Boolean = Settings.canDrawOverlays(context)
 
+    /** True while a phone or VoIP call is ringing or active, so the wall never covers the dialer. */
+    fun inCall(context: Context): Boolean =
+        context.getSystemService(AudioManager::class.java)?.mode?.let { it != AudioManager.MODE_NORMAL } == true
+
     /**
      * The same wall outside a session, for [OffCover]: blocking has been off [minutes]. Two ways out,
      * no more: switch it back on, or "later", which asks again after as long.
@@ -55,6 +61,7 @@ object TakeoverOverlay {
     fun showOff(context: Context, minutes: Int) {
         val app = context.applicationContext
         if (view != null && forSession) return
+        if (inCall(app)) return
         val now = System.currentTimeMillis()
         forSession = false
         shown.value = Takeover.Off(
@@ -93,7 +100,7 @@ object TakeoverOverlay {
     ) {
         val app = context.applicationContext
         forSession = true
-        if (!Settings.canDrawOverlays(app)) return
+        if (!Settings.canDrawOverlays(app) || inCall(app)) return
         shown.value = Takeover.Session(
             name = scheduleName,
             until = if (end > 0) formatTime(app, end) else null,
@@ -134,9 +141,12 @@ object TakeoverOverlay {
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
+                0,
                 PixelFormat.OPAQUE,
-            )
+            ).apply {
+                // Keep the reminder upright even over a sideways video or game, while letting the screen sleep normally.
+                screenOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            }
             Problems.attempt("drawing the full-screen reminder") { wm.addView(v, params) }?.let {
                 view = v
                 owner = life

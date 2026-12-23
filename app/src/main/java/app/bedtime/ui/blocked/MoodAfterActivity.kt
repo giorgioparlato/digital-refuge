@@ -14,11 +14,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -29,6 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.lifecycleScope
+import app.bedtime.data.AppSettings
 import app.bedtime.data.Repository
 import app.bedtime.data.Why
 import app.bedtime.ui.components.SoftPillButton
@@ -45,66 +50,95 @@ import kotlinx.coroutines.withContext
  * an app with a limit. Moods to tap, kept as a line in today's microjournal; or skip. Off until asked for.
  */
 class MoodAfterActivity : ComponentActivity() {
+    private var what by mutableStateOf("")
+    private var promptSeq by mutableIntStateOf(0)
+    private var loadedSettings by mutableStateOf<AppSettings?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val what = intent.getStringExtra(EXTRA_WHAT).orEmpty()
+        read(intent)
         val repo = Repository.get(this)
-        lifecycleScope.launch {
-            val settings = repo.settings.first()
-            val moods = Why.moods(settings)
-            if (moods.isEmpty()) return@launch finish()
-            setContent {
-                BedtimeTheme {
-                    val c = Obsidian.colors
-                    var picked by remember { mutableStateOf(emptyList<String>()) }
-                    // Moods of your own made here, with their colours, until settings carry them.
-                    var added by remember { mutableStateOf(emptyMap<String, String>()) }
-                    Box(
-                        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f)).clickable(onClickLabel = "skip") { finish() }.safeDrawingPadding(),
-                        contentAlignment = Alignment.BottomCenter,
+        loadMoods(repo)
+        setContent {
+            BedtimeTheme {
+                val settings = loadedSettings ?: return@BedtimeTheme
+                val moods = Why.moods(settings)
+                if (moods.isEmpty()) return@BedtimeTheme
+                val c = Obsidian.colors
+                var picked by remember(promptSeq) { mutableStateOf(emptyList<String>()) }
+                // Moods of your own made here, with their colours, until settings carry them.
+                var added by remember(promptSeq) { mutableStateOf(emptyMap<String, String>()) }
+                val currentWhat = what
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.4f))
+                        .clickable(onClickLabel = "skip") { finish() }
+                        .safeDrawingPadding()
+                        .imePadding(),
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp)
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(c.bgPrimary)
+                            .clickable(enabled = false) {}
+                            .verticalScroll(rememberScrollState())
+                            .padding(22.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(12.dp)
-                                .clip(RoundedCornerShape(24.dp))
-                                .background(c.bgPrimary)
-                                .clickable(enabled = false) {}
-                                .padding(22.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Text("How do you feel now?", fontSize = 22.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Light, color = c.textNormal)
-                            if (what.isNotEmpty()) Text(what, style = MaterialTheme.typography.bodyMedium, color = c.textMuted)
-                            MoodChips(
-                                (moods + picked).distinct(),
-                                picked,
-                                toneOf = { added[it] ?: Why.toneOf(settings, it) },
-                                onAdd = { mood, tone ->
-                                    added = added + (mood to tone)
-                                    if (mood !in picked) picked = picked + mood
-                                    lifecycleScope.launch { repo.addMoodTag(mood, tone) }
-                                },
-                            ) { mood -> picked = if (mood in picked) picked - mood else picked + mood }
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    "Skip",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = c.textMuted,
-                                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable { finish() }.padding(horizontal = 16.dp, vertical = 12.dp),
-                                )
-                                Spacer(Modifier.weight(1f))
-                                SoftPillButton("Keep it", enabled = picked.isNotEmpty(), onClick = {
-                                    lifecycleScope.launch {
-                                        withContext(NonCancellable) { repo.addJournalLine(what, picked, after = true) }
-                                        finish()
-                                    }
-                                })
-                            }
+                        Text("How do you feel now?", fontSize = 22.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Light, color = c.textNormal)
+                        if (currentWhat.isNotEmpty()) Text(currentWhat, style = MaterialTheme.typography.bodyMedium, color = c.textMuted)
+                        MoodChips(
+                            (moods + picked).distinct(),
+                            picked,
+                            toneOf = { added[it] ?: Why.toneOf(settings, it) },
+                            onAdd = { mood, tone ->
+                                added = added + (mood to tone)
+                                if (mood !in picked) picked = picked + mood
+                                lifecycleScope.launch { repo.addMoodTag(mood, tone) }
+                            },
+                        ) { mood -> picked = if (mood in picked) picked - mood else picked + mood }
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "Skip",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = c.textMuted,
+                                modifier = Modifier.clip(RoundedCornerShape(50)).clickable { finish() }.padding(horizontal = 16.dp, vertical = 12.dp),
+                            )
+                            Spacer(Modifier.weight(1f))
+                            SoftPillButton("Keep it", enabled = picked.isNotEmpty(), onClick = {
+                                lifecycleScope.launch {
+                                    withContext(NonCancellable) { repo.addJournalLine(currentWhat, picked, after = true) }
+                                    finish()
+                                }
+                            })
                         }
                     }
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        read(intent)
+        loadMoods(Repository.get(this))
+    }
+
+    private fun read(intent: Intent) {
+        what = intent.getStringExtra(EXTRA_WHAT).orEmpty()
+        promptSeq++
+    }
+
+    private fun loadMoods(repo: Repository) {
+        lifecycleScope.launch {
+            val s = repo.settings.first()
+            if (Why.moods(s).isEmpty()) finish() else loadedSettings = s
         }
     }
 

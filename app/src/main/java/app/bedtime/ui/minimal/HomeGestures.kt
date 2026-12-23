@@ -306,7 +306,7 @@ class JournalWith(val moods: List<String>, val onSave: (text: String, moods: Lis
 
 /** The microjournal for the quick note when it's on: the line goes in today's entry, and says so. */
 internal fun journalWith(context: android.content.Context, repo: app.bedtime.data.Repository, scope: kotlinx.coroutines.CoroutineScope, settings: app.bedtime.data.AppSettings): JournalWith? =
-    if (!settings.journalOn) null else JournalWith(app.bedtime.data.Why.moods(settings)) { text, moods ->
+    if (!app.bedtime.data.Features.journalActive(settings)) null else JournalWith(app.bedtime.data.Why.moods(settings)) { text, moods ->
         scope.launch {
             repo.addJournalLine(text, moods)
             android.widget.Toast.makeText(context, "added to today's microjournal", android.widget.Toast.LENGTH_SHORT).show()
@@ -332,6 +332,10 @@ private fun TargetRow(icon: androidx.compose.ui.graphics.vector.ImageVector, lab
 /** Something shared straight to the microjournal: what it is, then how you feel, or skip. */
 @Composable
 internal fun JournalShareDialog(text: String, style: HomeStyle, journal: JournalWith, onDismiss: () -> Unit) {
+    if (text.isBlank()) {
+        LaunchedEffect(Unit) { onDismiss() }
+        return
+    }
     val p = style.palette()
     if (journal.moods.isEmpty()) {
         LaunchedEffect(Unit) {

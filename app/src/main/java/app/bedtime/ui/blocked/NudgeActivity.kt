@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.bedtime.data.Repository
@@ -35,21 +36,33 @@ import kotlinx.coroutines.launch
 class NudgeActivity : ComponentActivity() {
     /** "Was it worth it?" answered here, kept as you leave the nudge, whichever way. */
     private var worth by mutableStateOf<Boolean?>(null)
-    private var minutes = 0
-    private var app: String? = null
+    private var minutes by mutableIntStateOf(0)
+    private var app by mutableStateOf<String?>(null)
+    private var ask by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        minutes = intent.getIntExtra(EXTRA_MINUTES, 0)
-        app = intent.getStringExtra(EXTRA_APP)
-        val ask = intent.getBooleanExtra(EXTRA_ASK, false)
+        read(intent)
         onBackPressedDispatcher.addCallback(this) { keepGoing() }
         setContent {
             BedtimeTheme {
                 NudgeScreen(minutes, onLock = ::lock, onKeepGoing = ::keepGoing, worth = worth, onWorth = if (ask) { w -> worth = w } else null)
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        read(intent)
+    }
+
+    private fun read(intent: Intent) {
+        minutes = intent.getIntExtra(EXTRA_MINUTES, 0)
+        app = intent.getStringExtra(EXTRA_APP)
+        ask = intent.getBooleanExtra(EXTRA_ASK, false)
+        worth = null
     }
 
     private fun keepAnswer() {

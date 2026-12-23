@@ -85,5 +85,8 @@ class ModelsCompatTest {
         val settings = AppJson.decodeFromString(AppSettings.serializer(), """{"onboarded":true}""")
         assertEquals(QuotePrefs(), settings.quotes)
         assertEquals(QuoteSource.ALL, settings.quotes.source)
+        assertTrue(settings.promptMoodsShown)
+        val hidden = AppJson.decodeFromString(AppSettings.serializer(), AppJson.encodeToString(AppSettings.serializer(), settings.copy(promptMoodsShown = false)))
+        assertEquals(false, hidden.promptMoodsShown)
     }
 }

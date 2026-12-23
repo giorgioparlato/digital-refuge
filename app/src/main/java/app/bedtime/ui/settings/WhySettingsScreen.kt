@@ -87,6 +87,13 @@ fun WhySettingsScreen(onBack: () -> Unit, onOpenAnswers: () -> Unit, onOpenMoods
             }
             SectionCard {
                 OptionRow(LineIcons.Edit, "Moods", description = moodsWords(s), onClick = onOpenMoods) { Chevron() }
+                if (s.moodsOn) {
+                    OptionRow(
+                        LineIcons.Info,
+                        "Show moods open by default",
+                        description = "On shows mood chips right away; off keeps them folded behind “how do you feel?”",
+                    ) { app.bedtime.ui.components.ObsidianToggle(s.promptMoodsShown, { on -> change { it.copy(promptMoodsShown = on) } }) }
+                }
             }
             SectionCard(title = "The questions", subtitle = "Asked in turn. Change any, delete some, add your own") {
                 QuestionList(
@@ -133,6 +140,13 @@ fun MoodsScreen(onBack: () -> Unit) {
             )
             SectionCard {
                 OptionRow(LineIcons.Edit, "Moods to tap") { app.bedtime.ui.components.ObsidianToggle(s.moodsOn, { on -> change { it.copy(moodsOn = on) } }) }
+                if (s.moodsOn) {
+                    OptionRow(
+                        LineIcons.Info,
+                        "Show moods open in prompts",
+                        description = "Start expanded when asked to journal before opening an app or unlocking; off keeps them folded behind “how do you feel?”",
+                    ) { app.bedtime.ui.components.ObsidianToggle(s.promptMoodsShown, { on -> change { it.copy(promptMoodsShown = on) } }) }
+                }
             }
             if (s.moodsOn) {
                 SectionCard(title = "How do you feel now?", subtitle = "Your moods to tap after a stretch on the phone, to see how it leaves you") {
@@ -191,6 +205,15 @@ fun WhyAppQuestionsScreen(onBack: () -> Unit) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = c.textMuted,
             )
+            if (s.moodsOn) {
+                SectionCard {
+                    OptionRow(
+                        LineIcons.Info,
+                        "Show moods open by default",
+                        description = "On shows mood chips right away; off keeps them folded behind “how do you feel?”",
+                    ) { app.bedtime.ui.components.ObsidianToggle(s.promptMoodsShown, { on -> change { it.copy(promptMoodsShown = on) } }) }
+                }
+            }
             SectionCard(title = "The questions", subtitle = "Asked in turn. Change any, delete some, add your own") {
                 QuestionList(
                     Why.appQuestions(s),

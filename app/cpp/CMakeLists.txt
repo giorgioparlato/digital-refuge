@@ -23,5 +23,5 @@ add_subdirectory(whisper.cpp)
 
 add_library(refuge_whisper SHARED refuge_whisper.c)
 target_link_libraries(refuge_whisper whisper log)
-# Small: only what's used, and nothing of whisper's own exported.
-target_link_options(refuge_whisper PRIVATE -Wl,--gc-sections -Wl,--exclude-libs,ALL)
+# Small: only what's used, nothing of whisper's own exported, and 16 KB page-aligned for newer Android phones.
+target_link_options(refuge_whisper PRIVATE -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,max-page-size=16384)

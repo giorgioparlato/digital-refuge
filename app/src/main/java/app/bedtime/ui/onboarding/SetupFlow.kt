@@ -95,7 +95,6 @@ import kotlinx.coroutines.withContext
 fun SetupFlow(onDone: (List<String>) -> Unit, full: Boolean = false) {
     val context = LocalContext.current
     val repo = remember { Repository.get(context) }
-    val scope = rememberCoroutineScope()
     val settings by repo.settings.collectAsStateWithLifecycle(initialValue = null)
     val schedules by repo.schedules.collectAsStateWithLifecycle(initialValue = null)
     val use = rememberUseDays(8, live = false)
@@ -148,36 +147,50 @@ fun SetupFlow(onDone: (List<String>) -> Unit, full: Boolean = false) {
     val back = { if (at > 0) at-- }
     BackHandler(enabled = at > 0) { back() }
 
-    // Each step saved as you go on from it.
+    // Each step saved as you go on from it, outliving this screen if you skip straight out.
     fun save(done: SetupStep) {
-        scope.launch {
+        val pickedDistracting = distracting.toSet()
+        val whole = budgetFor == 1
+        val chosenBudget = budget
+        val avgWeek = if (whole) weekAll else weekDistracting
+        val schedulesNow = scheduleList
+        val startNow = start
+        val endNow = end
+        val shutsNow = shuts
+        val greyNow = greyscale
+        val minNow = minimal
+        val quietNow = quiet
+        val nightsNow = nights.toSet()
+        val firmnessNow = firmness?.let(Strictness::valueOf)
+        val existingLimits = s.limits
+        val pickedLimits = limitChoices.toMap()
+        val alwaysNow = always.toSet()
+        repo.keep {
             when (done) {
-                SetupStep.APPS -> repo.updateSettings { it.copy(distractingApps = distracting.toSet()) }
+                SetupStep.APPS -> updateSettings { it.copy(distractingApps = pickedDistracting) }
                 SetupStep.BUDGET -> {
-                    val whole = budgetFor == 1
-                    val minutes = budget.takeIf { it > 0 } ?: Onboarding.suggestedBudget((if (whole) weekAll else weekDistracting).toInt(), UseWidget().allowance(whole))
-                    repo.updateSettings { it.copy(homeStyle = it.homeStyle.copy(useWidget = it.homeStyle.useWidget.withAllowance(whole, minutes))) }
+                    val minutes = chosenBudget.takeIf { it > 0 } ?: Onboarding.suggestedBudget(avgWeek.toInt(), UseWidget().allowance(whole))
+                    updateSettings { it.copy(homeStyle = it.homeStyle.copy(useWidget = it.homeStyle.useWidget.withAllowance(whole, minutes))) }
                 }
-                SetupStep.BEDTIME -> repo.upsert(
-                    Onboarding.bedtime(Onboarding.existingBedtime(scheduleList), start, end, shuts, greyscale, minimal, quiet, nights.toSet(), firmness?.let(Strictness::valueOf)),
+                SetupStep.BEDTIME -> upsert(
+                    Onboarding.bedtime(Onboarding.existingBedtime(schedulesNow), startNow, endNow, shutsNow, greyNow, minNow, quietNow, nightsNow, firmnessNow),
                 )
                 SetupStep.LIMITS -> {
-                    val limited = s.limits.flatMap { it.rules.apps }.toSet()
-                    Onboarding.worst(list, shuts).filter { it.pkg !in limited }.forEach { app ->
-                        Onboarding.limit(app, limitChoices[app.pkg] ?: LimitChoice.NONE, today)?.let { repo.saveLimit(it, today) }
+                    val limited = existingLimits.flatMap { it.rules.apps }.toSet()
+                    Onboarding.worst(list, shutsNow).filter { it.pkg !in limited }.forEach { app ->
+                        Onboarding.limit(app, pickedLimits[app.pkg] ?: LimitChoice.NONE, today)?.let { saveLimit(it, today) }
                     }
                 }
-                SetupStep.ALWAYS -> repo.updateSettings { it.copy(alwaysAvailable = always.toSet(), alwaysAvailableSeeded = true) }
+                SetupStep.ALWAYS -> updateSettings { it.copy(alwaysAvailable = alwaysNow, alwaysAvailableSeeded = true) }
                 else -> Unit
             }
         }
     }
     fun finish(tour: Boolean = false) {
-        scope.launch {
-            val installed = Changelog.installedVersion(context)
-            repo.updateSettings { it.copy(onboarded = true, lastSeenVersion = if (it.onboarded) it.lastSeenVersion else installed) }
-            onDone(listOfNotNull(Routes.DISCOVER.takeIf { tour }, Routes.LAUNCHER.takeIf { launcher && !s.homeScreen }))
-        }
+        val installed = Changelog.installedVersion(context)
+        val routes = listOfNotNull(Routes.DISCOVER.takeIf { tour }, Routes.LAUNCHER.takeIf { launcher && !s.homeScreen })
+        onDone(routes)
+        repo.keep { updateSettings { it.copy(onboarded = true, lastSeenVersion = if (it.onboarded) it.lastSeenVersion else installed) } }
     }
     val next = {
         save(step)
@@ -506,7 +519,7 @@ private fun UsageAccess(measured: Boolean, why: String) {
     SectionCard {
         Text("Allow usage access $why", style = MaterialTheme.typography.bodyLarge, color = c.textNormal)
         Text("Lets refuge see your past screen time, from Android's own records. It stays on the phone. Without it, refuge starts counting from now.", style = MaterialTheme.typography.bodySmall, color = c.textMuted, modifier = Modifier.padding(bottom = 10.dp))
-        PlainButton("Allow usage access", onClick = { context.tryStart(UsageReader.accessIntent(context)) }, modifier = Modifier.fillMaxWidth())
+        PlainButton("Allow usage access", onClick = { UsageReader.openAccessSettings(context) }, modifier = Modifier.fillMaxWidth())
     }
 }
 

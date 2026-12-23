@@ -48,7 +48,11 @@ fun ChooseFeaturesScreen(onBack: () -> Unit) {
     val settings by repo.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
     ChooseFeaturesContent(
         settings = settings,
-        onToggle = { feature, on -> scope.launch { repo.updateSettings { Features.with(it, feature, on) } } },
+        onToggle = { feature, on ->
+            if (feature == RefugeFeature.LAUNCHER && !on) app.bedtime.service.HomeRole.setOffered(context, false)
+            if (feature == RefugeFeature.JOURNAL) app.bedtime.ui.minimal.ShareActivity.syncJournalShare(context, on && settings.journalOn)
+            scope.launch { repo.updateSettings { Features.with(it, feature, on) } }
+        },
         onBack = onBack,
     )
 }

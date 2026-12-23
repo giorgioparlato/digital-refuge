@@ -63,6 +63,7 @@ class Repository private constructor(context: Context) {
         writes.launch { block() }
     }
 
+    private val appContext = context.applicationContext
     private val store = context.store
     private val days = context.days
 
@@ -586,11 +587,16 @@ class Repository private constructor(context: Context) {
     /**
      * Replaces schedules, settings and history with [backup], and the notes, habit marks and phone use
      * too when it has them (an older backup hasn't, and shouldn't wipe yours). Runtime state is left alone.
+     * Returns the sanitized [AppSettings] actually saved for this phone.
      */
-    suspend fun restore(backup: Backup) {
+    suspend fun restore(backup: Backup): AppSettings {
         // Where this phone writes its weekly backups, and whether they hold the microjournal, are this phone's, not the file's.
         val here = settings.first()
-        val restored = backup.settings.copy(backupFolder = here.backupFolder, lastBackupAt = here.lastBackupAt, backupJournal = here.backupJournal)
+        val persisted = runCatching { appContext.contentResolver.persistedUriPermissions }.getOrDefault(emptyList())
+        val readable = persisted.filter { it.isReadPermission }.map { it.uri.toString() }.toSet()
+        val writable = persisted.filter { it.isWritePermission }.map { it.uri.toString() }.toSet()
+        val hasModel = app.bedtime.voice.VoiceRecorder.modelFile(appContext).exists()
+        val restored = sanitizedForRestore(backup.settings, here, readable::contains, writable::contains, hasModel)
         store.edit { prefs ->
             prefs[SCHEDULES] = AppJson.encodeToString(schedulesSerializer, backup.schedules)
             prefs[SETTINGS] = AppJson.encodeToString(AppSettings.serializer(), restored)
@@ -619,6 +625,7 @@ class Repository private constructor(context: Context) {
                 prefs[USAGE_MONTHS] = AppJson.encodeToString(monthsSerializer, (backup.usageMonths.associateBy { it.month } + here.associateBy { it.month }).values.sortedBy { it.month }.takeLast(MONTHS_KEPT))
             }
         }
+        return restored
     }
 
     private fun <T> observe(key: Preferences.Key<String>, serializer: KSerializer<T>, default: T): Flow<T> =
@@ -694,6 +701,44 @@ class Repository private constructor(context: Context) {
         /** The file's days and this phone's together; a day in both keeps this phone's, which counted it live. */
         internal fun merged(fromFile: List<UsageDay>, here: List<UsageDay>): List<UsageDay> =
             (fromFile.associateBy { it.day } + here.associateBy { it.day }).values.sortedBy { it.day }.takeLast(USAGE_DAYS)
+
+        /**
+         * Prepares restored settings for this device: keeps this phone's weekly backup setup and
+         * onboarded state, and drops stale folder/file URIs or Whisper model names that don't have
+         * access or files on this device.
+         */
+        internal fun sanitizedForRestore(
+            fromBackup: AppSettings,
+            here: AppSettings,
+            canReadUri: (String) -> Boolean,
+            canWriteUri: (String) -> Boolean,
+            hasWhisperModel: Boolean,
+        ): AppSettings {
+            val voiceFolder = fromBackup.voiceFolder?.takeIf(canWriteUri)
+            val voiceModel = fromBackup.voiceModel?.takeIf { hasWhisperModel }
+            val notesExportFolder = fromBackup.notesExportFolder?.takeIf(canWriteUri)
+            val notesAutoExport = fromBackup.notesAutoExport && notesExportFolder != null
+            val obsidianVault = fromBackup.obsidianVault?.takeIf(canReadUri)
+            val filesFolder = fromBackup.filesFolder?.takeIf(canReadUri)
+            val filesFolders = fromBackup.filesFolders.filter(canReadUri)
+            val noteTargets = fromBackup.noteTargets.filter { it.uri.startsWith("refuge:") || canWriteUri(it.uri) }
+            val effectiveHome = fromBackup.homeScreen && Features.isOn(fromBackup, RefugeFeature.LAUNCHER)
+            return fromBackup.copy(
+                onboarded = true,
+                homeScreen = effectiveHome,
+                backupFolder = here.backupFolder,
+                lastBackupAt = here.lastBackupAt,
+                backupJournal = here.backupJournal,
+                voiceFolder = voiceFolder,
+                voiceModel = voiceModel,
+                notesExportFolder = notesExportFolder,
+                notesAutoExport = notesAutoExport,
+                obsidianVault = obsidianVault,
+                filesFolder = filesFolder,
+                filesFolders = filesFolders,
+                noteTargets = noteTargets,
+            )
+        }
 
         /** How long after starting a block it can still be taken back with "undo". */
         const val UNDO_MS = 10_000L

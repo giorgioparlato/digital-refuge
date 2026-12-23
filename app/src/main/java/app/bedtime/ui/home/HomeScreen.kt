@@ -117,6 +117,8 @@ internal data class HomeUiState(
     val undoBlockId: String? = null,
     /** What changed in the update you haven't seen yet. */
     val whatsNew: ChangelogEntry? = null,
+    /** Whether this Android version supports system-wide greyscale (Android 15+). */
+    val greyscaleSupported: Boolean = true,
 )
 
 /** The focus tab: what's running now, the blocks you can start, your limits today, and your schedules. */
@@ -184,6 +186,7 @@ fun HomeScreen(
     HomeContent(
         ui = HomeUiState(
             loaded, active, runtime, history, serviceOn, greyscaleOk, dndOk, now, undoBlockId = undoBlockId, whatsNew = whatsNew,
+            greyscaleSupported = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.VANILLA_ICE_CREAM,
         ),
         onEdit = onEdit,
         onCreate = onCreate,
@@ -295,7 +298,7 @@ internal fun HomeContent(
             if (needsSetup) {
                 item(key = "setup") {
                     Box(Modifier.padding(horizontal = PageGutter, vertical = 8.dp)) {
-                        SetupChecklist(ui.serviceOn, ui.greyscaleOk, if (usesDnd) ui.dndOk else null, onSetup)
+                        SetupChecklist(ui.serviceOn, if (ui.greyscaleSupported) ui.greyscaleOk else null, if (usesDnd) ui.dndOk else null, onSetup)
                     }
                 }
             }
@@ -706,10 +709,10 @@ private fun WhatsNewCard(entry: ChangelogEntry, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun SetupChecklist(serviceOn: Boolean, greyscaleOk: Boolean, dndOk: Boolean?, onSetup: () -> Unit) {
+private fun SetupChecklist(serviceOn: Boolean, greyscaleOk: Boolean?, dndOk: Boolean?, onSetup: () -> Unit) {
     SectionCard(title = "Finish setting up", subtitle = "A few one-time steps and digital refuge is ready.") {
         ChecklistRow(serviceOn, "Let digital refuge see which app is open", "Needed for blocking and minimal mode")
-        ChecklistRow(greyscaleOk, "Allow greyscale", "Optional · a one-time step")
+        if (greyscaleOk != null) ChecklistRow(greyscaleOk, "Allow greyscale", "Optional · via Do Not Disturb access")
         if (dndOk != null) ChecklistRow(dndOk, "Allow Do Not Disturb", "Lets sessions quiet your phone and hold notifications")
         Spacer(Modifier.height(10.dp))
         CtaButton("Continue setup", onClick = onSetup, modifier = Modifier.fillMaxWidth())

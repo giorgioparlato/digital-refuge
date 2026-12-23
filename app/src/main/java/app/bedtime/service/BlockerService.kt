@@ -456,7 +456,7 @@ class BlockerService : AccessibilityService() {
     private fun lockBackgroundColor(): Long = settings.homeStyle.on(app.bedtime.data.Screen.LOCK).background
 
     private fun shouldKeepLockVeil(): Boolean =
-        settings.homeStyle.lockScreen || (settings.homeScreen && settings.homeStyle.lockAlways)
+        app.bedtime.data.Features.lockScreenInSessionOn(settings) || app.bedtime.data.Features.lockScreenAlwaysOn(settings)
 
     private fun isAlwaysOnDisplayEnabled(): Boolean =
         runCatching { android.provider.Settings.Secure.getInt(contentResolver, "doze_always_on", 0) == 1 }
@@ -488,8 +488,8 @@ class BlockerService : AccessibilityService() {
     }
 
     private fun shouldShowLockScreen(): Boolean {
-        val inSession = state?.isActive == true && settings.homeStyle.lockScreen
-        val always = settings.homeScreen && settings.homeStyle.lockAlways
+        val inSession = state?.isActive == true && app.bedtime.data.Features.lockScreenInSessionOn(settings)
+        val always = app.bedtime.data.Features.lockScreenAlwaysOn(settings)
         if (!inSession && !always) return false
         // While a navigation app gives directions, its own view shows over Android's lock screen; ours
         // would cover it. Without notification access, a navigation app in front when the screen went off.
@@ -567,6 +567,7 @@ class BlockerService : AccessibilityService() {
     /** "How do you feel now?", about [what], when you've asked for it and there are moods to tap; not twice within a while. */
     fun askMoodAfter(what: String, delayMs: Long = 700) {
         handler.postDelayed({
+            if (!app.bedtime.data.Features.isOn(settings, app.bedtime.data.RefugeFeature.JOURNAL)) return@postDelayed
             val now = System.currentTimeMillis()
             val awake = getSystemService(android.os.PowerManager::class.java)?.isInteractive == true
             if (Why.moods(settings).isNotEmpty() && awake && Why.due(maxOf(moodAskedAt, worthAskedAt), now, MOOD_AGAIN_MS)) {
@@ -694,6 +695,7 @@ class BlockerService : AccessibilityService() {
 
     /** "Why am I unlocking my phone right now?", just after an unlock, over whatever it opened to. */
     private fun askWhyAfterUnlock(from: android.content.Context?) {
+        if (!app.bedtime.data.Features.isOn(settings, app.bedtime.data.RefugeFeature.JOURNAL)) return
         val now = System.currentTimeMillis()
         // A running session's own "ask why" first, with its words; otherwise only if it's always asked.
         val words = Why.afterUnlock(settings.askOnUnlock, state?.active.orEmpty().map { it.schedule }) ?: return

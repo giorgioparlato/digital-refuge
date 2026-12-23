@@ -789,10 +789,12 @@ private fun LockScreen(
     val style = sessionStyle
     val light = style.palette().isLight
     // With digital refuge as your launcher, it can be your lock screen outside sessions too.
-    val always = settings.homeScreen && style.lockAlways
+    val lockEnabled = app.bedtime.data.Features.isOn(settings, app.bedtime.data.RefugeFeature.LOCK_SCREEN)
+    val inSession = occurrence != null && style.lockScreen
+    val always = app.bedtime.data.Features.lockScreenAlwaysOn(settings)
 
     LaunchedEffect(state, loadedSettings) {
-        if (state != null && loadedSettings != null && occurrence == null && !always) onFinish()
+        if (state != null && loadedSettings != null && (!lockEnabled || (!inSession && !always))) onFinish()
     }
     LaunchedEffect(light) { onLightBackground(light) }
     StatusBarVisibility(hidden = style.hideStatusBar)
@@ -803,7 +805,7 @@ private fun LockScreen(
     val now = rememberNow(everySecond = refugeTimers.isNotEmpty() || clockTimers.isNotEmpty())
     val hiddenTimers by app.bedtime.data.Timers.hidden.collectAsStateWithLifecycle()
 
-    if (loadedSettings == null || (occurrence == null && !always)) {
+    if (loadedSettings == null || !lockEnabled || (!inSession && !always)) {
         val placeholderBg = LockScreenActivity.lastLockBackground?.let { androidx.compose.ui.graphics.Color(it) } ?: style.palette().background
         Box(Modifier.fillMaxSize().background(placeholderBg))
         return

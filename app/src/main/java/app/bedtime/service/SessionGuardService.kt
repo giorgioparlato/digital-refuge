@@ -166,7 +166,8 @@ class SessionGuardService : Service() {
             current?.isActive == true &&
             current.fullScreenAlert &&
             !BlockingState.isOnBreak() &&
-            !BlockingState.isOverlaySuppressed()
+            !BlockingState.isOverlaySuppressed() &&
+            !TakeoverOverlay.inCall(this)
         if (takeover) {
             val occurrence = current.active.maxByOrNull { it.end }
             val schedule = occurrence?.schedule

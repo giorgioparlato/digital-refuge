@@ -776,7 +776,11 @@ internal fun ScheduleEditContent(
                     OptionRow(
                         BedtimeIcons.Contrast,
                         "Greyscale",
-                        description = if (greyscaleAvailable) "Turns the whole screen black and white, refuge included" else "Needs a one-time step (see Setup)",
+                        description = when {
+                            greyscaleAvailable -> "Turns the whole screen black and white, refuge included"
+                            android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.VANILLA_ICE_CREAM -> "Needs Android 15 or newer"
+                            else -> "Needs Do Not Disturb access (see Setup)"
+                        },
                         enabled = editable,
                     ) { ObsidianToggle(draft.greyscale, { onDraftChange(draft.copy(greyscale = it)) }, enabled = editable) }
                     OptionRow(

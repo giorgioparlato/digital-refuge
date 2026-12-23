@@ -1,6 +1,13 @@
 package app.bedtime.data
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.security.SecureRandom
 import java.util.Base64
 import javax.crypto.Cipher
@@ -36,7 +43,22 @@ data class Backup(
         /** Raised only if a future file can no longer be read by this code. */
         const val VERSION = 1
 
+        /** Upper bound on a backup file read into memory, so picking an unrelated large file never OOMs. */
+        const val MAX_BYTES = 20 * 1024 * 1024
+
         fun encode(backup: Backup): String = AppJson.encodeToString(serializer(), backup)
+
+        /** Reads UTF-8 text from [stream], or null if it exceeds [maxBytes]. */
+        fun readText(stream: InputStream, maxBytes: Int = MAX_BYTES): String? {
+            val out = ByteArrayOutputStream()
+            val buf = ByteArray(8192)
+            while (true) {
+                val n = stream.read(buf)
+                if (n < 0) return out.toByteArray().decodeToString()
+                if (out.size() + n > maxBytes) return null
+                out.write(buf, 0, n)
+            }
+        }
 
         /**
          * Null when the file isn't ours, is broken, is sealed ([BackupSeal.open] it first), or was
@@ -45,7 +67,25 @@ data class Backup(
         fun decode(raw: String): Backup? {
             // A sealed file is JSON too, and with unknown keys ignored it would read as an empty backup.
             if (BackupSeal.isSealed(raw)) return null
-            return runCatching { AppJson.decodeFromString(serializer(), raw) }.getOrNull()?.takeIf { it.version <= VERSION }
+            val obj = runCatching { AppJson.parseToJsonElement(raw) as? JsonObject }.getOrNull() ?: return null
+            if (!looksLikeBackup(obj)) return null
+            return runCatching { AppJson.decodeFromJsonElement(serializer(), obj) }.getOrNull()?.takeIf { it.version in 1..VERSION }
+        }
+
+        /**
+         * Every [Backup] field has a default and unknown keys are ignored, so without checking the
+         * top-level shape first, any unrelated JSON object (`{}`, another app's config, or a damaged
+         * sealed backup) would decode as an empty backup and wipe schedules and settings.
+         */
+        private fun looksLikeBackup(obj: JsonObject): Boolean {
+            if ("kind" in obj) return false
+            val version = (obj["version"] as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull ?: return false
+            if (version !in 1..VERSION) return false
+            val exportedAt = (obj["exportedAt"] as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull ?: return false
+            if (exportedAt < 0L) return false
+            obj["schedules"]?.let { if (it !is JsonArray) return false }
+            obj["settings"]?.let { if (it !is JsonObject) return false }
+            return true
         }
     }
 }
@@ -63,6 +103,7 @@ data class BackupKey(val salt: String, val rounds: Int, val key: String)
  */
 object BackupSeal {
     const val ROUNDS = 600_000
+    private const val MAX_ROUNDS = 2_000_000
     const val MIN_LENGTH = 8
     private const val KIND = "digital refuge sealed backup"
 
@@ -103,6 +144,7 @@ object BackupSeal {
     /** The backup inside [raw], or null if the passphrase is wrong or the file isn't sealed. Slow, as [key]. */
     fun open(raw: String, passphrase: String): String? {
         val sealed = read(raw) ?: return null
+        if (sealed.rounds !in 1..MAX_ROUNDS) return null
         return runCatching {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             val key = derive(passphrase, unb64.decode(sealed.salt), sealed.rounds)

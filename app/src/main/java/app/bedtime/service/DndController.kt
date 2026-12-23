@@ -20,9 +20,12 @@ import kotlinx.coroutines.sync.withLock
 object DndController {
     private val mutex = Mutex()
 
-    /** Hide setting last written to the policy, so re-asserting the filter doesn't rewrite the policy each time. */
+    /** Hide and filter settings last written, so re-asserting doesn't rewrite them unnecessarily. */
     @Volatile
     private var lastAppliedHide: Boolean? = null
+
+    @Volatile
+    private var lastAppliedFilter: Int? = null
 
     @Suppress("DEPRECATION")
     private val hideAllEffects: Int = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -50,6 +53,48 @@ object DndController {
     internal fun keepMediaAndAlarms(categories: Int): Int =
         categories or NotificationManager.Policy.PRIORITY_CATEGORY_MEDIA or NotificationManager.Policy.PRIORITY_CATEGORY_ALARMS
 
+    /**
+     * Filter passed when releasing DND. On Android 15+ (`targetSdk = 35`), legacy `setInterruptionFilter`
+     * manages an implicit Zen rule owned only by this app: passing `INTERRUPTION_FILTER_ALL` turns off
+     * our rule without disturbing the user's own manual DND or Bedtime Mode, whereas replaying a saved
+     * `PRIORITY` filter would keep our implicit rule active permanently.
+     */
+    internal fun restoreFilter(savedFilter: Int, sdk: Int): Int =
+        if (sdk >= Build.VERSION_CODES.VANILLA_ICE_CREAM) NotificationManager.INTERRUPTION_FILTER_ALL else savedFilter
+
+    /** Whether Android's active [current] filter is at least as strict as [wanted]. */
+    internal fun isStrictEnough(current: Int, wanted: Int): Boolean = when (wanted) {
+        NotificationManager.INTERRUPTION_FILTER_PRIORITY ->
+            current == NotificationManager.INTERRUPTION_FILTER_PRIORITY ||
+                current == NotificationManager.INTERRUPTION_FILTER_ALARMS ||
+                current == NotificationManager.INTERRUPTION_FILTER_NONE
+        NotificationManager.INTERRUPTION_FILTER_ALARMS ->
+            current == NotificationManager.INTERRUPTION_FILTER_ALARMS ||
+                current == NotificationManager.INTERRUPTION_FILTER_NONE
+        else -> current == wanted
+    }
+
+    /**
+     * Whether `setInterruptionFilter(wanted)` needs to be called now. On Android 15+, starting a
+     * session or changing its filter/hide policy must always activate our implicit rule even if
+     * manual DND or Bedtime already puts the consolidated filter at `PRIORITY`; otherwise our rule
+     * stays inactive and `hideAllEffects` never takes effect.
+     */
+    internal fun needsFilterApply(
+        current: Int,
+        wanted: Int,
+        alreadyOwned: Boolean,
+        lastFilter: Int?,
+        hideChanged: Boolean,
+        sdk: Int,
+    ): Boolean {
+        if (sdk >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            if (!alreadyOwned || lastFilter != wanted || hideChanged) return true
+            return !isStrictEnough(current, wanted)
+        }
+        return current != wanted
+    }
+
     fun hasAccess(context: Context): Boolean =
         context.getSystemService(NotificationManager::class.java)?.isNotificationPolicyAccessGranted == true
 
@@ -66,27 +111,36 @@ object DndController {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return false
         val repo = Repository.get(context)
         val saved = repo.runtime.first().savedZen
+        val sdk = Build.VERSION.SDK_INT
         try {
             if (mode == DndMode.OFF && !hide) {
                 if (saved != null) {
-                    nm.notificationPolicy = saved.toPolicy(saved.categories, saved.suppressedEffects)
-                    nm.setInterruptionFilter(saved.filter)
+                    if (sdk < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                        nm.notificationPolicy = saved.toPolicy(saved.categories, saved.suppressedEffects)
+                    }
+                    nm.setInterruptionFilter(restoreFilter(saved.filter, sdk))
                     repo.updateRuntime { it.copy(savedZen = null) }
                     lastAppliedHide = null
+                    lastAppliedFilter = null
                 }
                 return false
             }
             val base = saved ?: snapshot(nm).also { snap -> repo.updateRuntime { it.copy(savedZen = snap) } }
-            if (saved == null || lastAppliedHide != hide) {
+            val hideChanged = saved == null || lastAppliedHide != hide
+            if (hideChanged) {
                 nm.notificationPolicy = base.toPolicy(keepMediaAndAlarms(base.categories), if (hide) hideAllEffects else base.suppressedEffects)
                 lastAppliedHide = hide
             }
             val filter = sessionFilter(mode)
-            if (nm.currentInterruptionFilter != filter) {
+            val current = nm.currentInterruptionFilter
+            val alreadyOwned = saved != null
+            if (needsFilterApply(current, filter, alreadyOwned, lastAppliedFilter, hideChanged, sdk)) {
+                val userLowered = alreadyOwned && lastAppliedFilter == filter && !hideChanged && !isStrictEnough(current, filter)
                 nm.setInterruptionFilter(filter)
-                // We already owned DND, so someone switched it away mid-session.
-                return saved != null
+                lastAppliedFilter = filter
+                return userLowered
             }
+            lastAppliedFilter = filter
         } catch (_: SecurityException) {
             // Access was revoked between the check and the change.
         }

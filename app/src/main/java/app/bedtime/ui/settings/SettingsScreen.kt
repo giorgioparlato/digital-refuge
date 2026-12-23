@@ -101,6 +101,7 @@ import app.bedtime.ui.setup.SetupSteps
 import app.bedtime.ui.theme.Obsidian
 import app.bedtime.ui.widget.BlockWidget
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -185,11 +186,21 @@ fun SettingsScreen(place: SettingsPlace? = null, onBack: (() -> Unit)? = null, o
         }
     }
     suspend fun restoreFrom(raw: String?) {
+        if (app.bedtime.engine.Engine.state(context).value?.isActive == true) {
+            say("can't import settings while a session runs")
+            return
+        }
         val backup = raw?.let(Backup::decode)
         if (backup == null) {
             say("that file isn't a digital refuge backup")
         } else {
-            repo.restore(backup)
+            val restored = repo.restore(backup)
+            HomeRole.setOffered(context, restored.homeScreen)
+            app.bedtime.service.SessionAlarms.schedule(context)
+            app.bedtime.service.RainAlarm.schedule(context, restored.homeStyle)
+            app.bedtime.service.NoteReminders.schedule(context, repo.notes.first())
+            BlockWidget.updateAll(context)
+            app.bedtime.engine.Engine.refresh()
             say("settings restored")
         }
     }
@@ -251,7 +262,7 @@ fun SettingsScreen(place: SettingsPlace? = null, onBack: (() -> Unit)? = null, o
             title = { Text("Import settings?", color = c.textNormal) },
             text = {
                 Text(
-                    "This replaces your schedules, blocks and settings with the ones in the file. Running sessions aren't affected.",
+                    "This replaces your schedules, blocks, limits and settings with the ones in the file.",
                     color = c.textMuted,
                 )
             },
@@ -260,7 +271,7 @@ fun SettingsScreen(place: SettingsPlace? = null, onBack: (() -> Unit)? = null, o
                     pendingImport = null
                     scope.launch {
                         val raw = withContext(Dispatchers.IO) {
-                            runCatching { checkNotNull(context.contentResolver.openInputStream(uri)).use { it.readBytes().decodeToString() } }.getOrNull()
+                            runCatching { checkNotNull(context.contentResolver.openInputStream(uri)).use { Backup.readText(it) } }.getOrNull()
                         }
                         if (raw != null && BackupSeal.isSealed(raw)) sealedImport = raw else restoreFrom(raw)
                     }
@@ -548,6 +559,16 @@ private fun Footer(version: String) {
             }
             .padding(start = 2.dp, top = 4.dp, bottom = 4.dp),
     )
+    Text(
+        "buy the creator a coffee ›",
+        style = MaterialTheme.typography.bodySmall,
+        color = Obsidian.colors.textFaint,
+        modifier = Modifier
+            .clickable(onClickLabel = "buy the creator a coffee") {
+                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://ko-fi.com/giorgiop")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            }
+            .padding(start = 2.dp, top = 4.dp, bottom = 4.dp),
+    )
 }
 
 /**
@@ -637,11 +658,11 @@ private fun settingsEntries(
             ),
         )
         val screensSummary = buildList {
-            add(if (launcherOn && s.homeScreen) "launcher on" else "minimal in sessions")
+            add(if (app.bedtime.data.Features.everydayLauncherOn(s)) "launcher on" else "minimal in sessions")
             if (lockOn) {
                 add(
                     when {
-                        s.homeScreen && style.lockAlways -> "lock always"
+                        app.bedtime.data.Features.lockScreenAlwaysOn(s) -> "lock always"
                         style.lockScreen -> "lock in sessions"
                         else -> "lock off"
                     },
@@ -839,7 +860,7 @@ private fun settingsEntries(
                     LineIcons.Info,
                     "Moods",
                     moodsWords(s),
-                    "mood moods feeling feelings tag tags hungry angry lonely tired bored happy anxious how do you feel now",
+                    "mood moods feeling feelings tag tags hungry angry lonely tired bored happy anxious how do you feel now show open folded prompts unlock",
                     go(Routes.MOODS),
                     section = "Check-ins",
                 ),
@@ -877,18 +898,19 @@ private fun settingsEntries(
                     section = "When to show them",
                 ),
             )
+            val everydayLauncher = app.bedtime.data.Features.everydayLauncherOn(s)
             add(
                 Entry(
                     screens,
                     LineIcons.Lock,
                     "Lock screen outside sessions",
-                    if (s.homeScreen) "All the time, as your launcher's" else "Only when refuge is your launcher",
+                    if (everydayLauncher) "All the time, as your launcher's" else "Only when refuge is your launcher",
                     "lock screen always launcher",
-                    trailing = { ObsidianToggle(style.lockAlways && s.homeScreen, onLockAlways, enabled = s.homeScreen) },
+                    trailing = { ObsidianToggle(style.lockAlways && everydayLauncher, onLockAlways, enabled = everydayLauncher) },
                     section = "When to show them",
                 ),
             )
-            val lockActive = style.lockScreen || (s.homeScreen && style.lockAlways)
+            val lockActive = style.lockScreen || (everydayLauncher && style.lockAlways)
             add(
                 Entry(
                     screens,
@@ -979,7 +1001,19 @@ private fun settingsEntries(
         val holds = "Saves your settings, history, notes, habits" + (if (s.backupJournal) ", screen time and microjournal" else " and screen time") +
             (if (backup.sealed) " in one file, sealed with your passphrase" else " in one file")
         add(Entry(about, LineIcons.Share, "Export settings", holds, "export backup save file", onExport, section = "Backup"))
-        add(Entry(about, BedtimeIcons.Refuge, "Import settings", "Replaces everything with a saved file", "import restore backup file", onImport, section = "Backup"))
+        val importLocked = " · can't be imported while a session runs".takeIf { inSession }.orEmpty()
+        add(
+            Entry(
+                about,
+                BedtimeIcons.Refuge,
+                "Import settings",
+                "Replaces everything with a saved file$importLocked",
+                "import restore backup file",
+                onClick = if (inSession) null else onImport,
+                trailing = if (inSession) ({}) else null,
+                section = "Backup",
+            ),
+        )
         val folder = s.backupFolder
         add(
             Entry(

@@ -120,8 +120,10 @@
             android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="singleTask"
+            android:screenOrientation="portrait"
             android:taskAffinity="app.bedtime.blocked"
-            android:windowSoftInputMode="adjustResize" />
+            android:windowSoftInputMode="adjustResize"
+            tools:ignore="DiscouragedApi,LockedOrientationActivity" />
 
         <activity
             android:name=".ui.blocked.WhyActivity"
@@ -157,7 +159,8 @@
             android:exported="false"
             android:launchMode="singleTask"
             android:taskAffinity="app.bedtime.mood"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:windowSoftInputMode="adjustResize" />
 
         <!-- "Was it worth it?" after a stretch in a distracting app, when asked for. -->
         <activity
@@ -173,7 +176,9 @@
             android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="singleTask"
-            android:taskAffinity="app.bedtime.nudge" />
+            android:screenOrientation="portrait"
+            android:taskAffinity="app.bedtime.nudge"
+            tools:ignore="DiscouragedApi,LockedOrientationActivity" />
 
         <activity
             android:name=".ui.minimal.MinimalHomeActivity"
