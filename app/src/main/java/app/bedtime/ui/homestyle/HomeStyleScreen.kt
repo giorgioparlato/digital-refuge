@@ -492,7 +492,7 @@ internal fun HomeStyleContent(
                         onSelect = { onChange(style.copy(textSize = TextSize.entries[it])) },
                     )
                     Text(
-                        if (screen == Screen.HOME) "The clock's size is in its widget's options; app names are with the app list." else "The clock's size is in its widget's options.",
+                        if (screen == Screen.HOME) "The clock's size and font are in its widget's options; app names are with the app list." else "The clock's size and font are in its widget's options.",
                         style = MaterialTheme.typography.bodySmall,
                         color = c.textFaint,
                         modifier = Modifier.padding(top = 12.dp),

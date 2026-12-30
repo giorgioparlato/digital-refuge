@@ -111,12 +111,19 @@ object StarDicts {
      * [length] letters. A first line with more than that ("run: to move fast") stays.
      */
     fun preview(d: Definition, length: Int = 90): String {
+        val line = fullText(d).lines().joinToString(" · ")
+        return if (line.length <= length) line else line.take(length).substringBeforeLast(' ') + "…"
+    }
+
+    /**
+     * The full entry text without a leading line that only repeats the word (and its pronunciation),
+     * keeping every meaning and example intact for the words note.
+     */
+    fun fullText(d: Definition): String {
         val lines = d.text.lines().map { it.trim() }.filter { it.isNotEmpty() }
         val onlyTheWord = lines.size > 1 && lines.first().startsWith(d.word, ignoreCase = true) &&
             lines.first().drop(d.word.length).replace(PRONUNCIATION, "").isBlank()
-        val rest = if (onlyTheWord) lines.drop(1) else lines
-        val line = rest.joinToString(" · ")
-        return if (line.length <= length) line else line.take(length).substringBeforeLast(' ') + "…"
+        return (if (onlyTheWord) lines.drop(1) else lines).joinToString("\n")
     }
 
     private val PRONUNCIATION = Regex("""/[^/]*/|\[[^\]]*]""")

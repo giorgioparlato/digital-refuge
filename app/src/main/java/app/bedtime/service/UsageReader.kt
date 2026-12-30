@@ -69,6 +69,22 @@ object UsageReader {
         }.getOrDefault(emptyList())
     }
 
+    /** Local midnight epoch millis for [day] in [zone]. */
+    fun dayStartMillis(day: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): Long =
+        java.time.LocalDate.ofEpochDay(day).atStartOfDay(zone).toInstant().toEpochMilli()
+
+    /** Today's Android usage events (with a 2-hour lookback before midnight for sessions crossing 00:00); empty without usage access. */
+    fun todayEvents(
+        context: Context,
+        zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+        now: Long = System.currentTimeMillis(),
+    ): List<UseEvent> {
+        if (!hasAccess(context)) return emptyList()
+        val day = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate().toEpochDay()
+        val start = dayStartMillis(day, zone)
+        return events(context, start - 2 * 3_600_000L, now)
+    }
+
     fun events(context: Context, from: Long, to: Long): List<UseEvent> {
         if (!hasAccess(context)) return emptyList()
         val manager = context.getSystemService(UsageStatsManager::class.java) ?: return emptyList()

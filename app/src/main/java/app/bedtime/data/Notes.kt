@@ -196,13 +196,80 @@ object Notes {
     /** The note words saved from the dictionary look-up go in. */
     const val WORDS_ID = "words"
 
-    /** A word's line in the words note: the word in bold, then a little of its meaning. */
-    fun wordLine(word: String, meaning: String): String = "- **$word** — $meaning".trimEnd(' ', '—')
+    /** One saved entry parsed from the `# words` note: the headword and its saved definition text. */
+    data class SavedWord(val word: String, val body: String)
+
+    /** A word's entry in the words note: the word in bold, then its full meaning (multi-line indented under the bullet). */
+    fun wordLine(word: String, meaning: String): String {
+        val lines = meaning.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        if (lines.isEmpty()) return "- **$word**"
+        val head = "- **$word** — ${lines.first()}"
+        if (lines.size == 1) return head
+        return (listOf(head) + lines.drop(1).map { "  $it" }).joinToString("\n")
+    }
 
     /** [text] with [word]'s line added at the foot, or null if the word is there already. */
     fun withWord(text: String, word: String, meaning: String): String? =
         if (text.lines().any { it.startsWith("- **$word**", ignoreCase = true) }) null
         else text.trimEnd() + "\n" + wordLine(word, meaning) + "\n"
+
+    private val WORD_ENTRY = Regex("""^-\s+\*\*(.+?)\*\*(?:\s*[—–-]\s*(.*))?$""")
+
+    /** Every `- **word**` entry in a words note, preserving any indented continuation lines. */
+    fun savedWords(text: String): List<SavedWord> {
+        val out = mutableListOf<SavedWord>()
+        var currentWord: String? = null
+        val body = mutableListOf<String>()
+        fun flush() {
+            val w = currentWord ?: return
+            out += SavedWord(w, body.filter { it.isNotEmpty() }.joinToString("\n"))
+            currentWord = null
+            body.clear()
+        }
+        text.lines().forEach { raw ->
+            val match = WORD_ENTRY.matchEntire(raw.trimEnd())
+            when {
+                match != null -> {
+                    flush()
+                    currentWord = match.groupValues[1].trim()
+                    val first = match.groupValues[2].trim()
+                    if (first.isNotEmpty()) body += first
+                }
+                currentWord != null && (raw.startsWith("  ") || raw.startsWith("\t")) -> {
+                    val trimmed = raw.trim()
+                    if (trimmed.isNotEmpty()) body += trimmed
+                }
+                raw.isBlank() -> flush()
+                else -> flush()
+            }
+        }
+        flush()
+        return out
+    }
+
+    /**
+     * The word under [offset] (or in [start]..[end] when a single word is selected) in a note, stripped
+     * of Markdown punctuation; null when the cursor isn't on a word of at least two letters.
+     */
+    fun wordUnderCursor(text: String, start: Int, end: Int = start): String? {
+        if (text.isEmpty()) return null
+        fun isWordChar(c: Char): Boolean = c.isLetter() || c == '\'' || c == '’' || c == '-'
+        if (end > start) {
+            val sel = text.substring(start.coerceIn(0, text.length), end.coerceIn(0, text.length)).trim()
+                .trim { !it.isLetter() }
+            if (sel.length >= 2 && sel.none(Char::isWhitespace) && sel.all(::isWordChar)) return sel
+        }
+        var at = start.coerceIn(0, text.length)
+        if (at == text.length || !isWordChar(text[at])) {
+            if (at > 0 && isWordChar(text[at - 1])) at-- else return null
+        }
+        var lo = at
+        var hi = at + 1
+        while (lo > 0 && isWordChar(text[lo - 1])) lo--
+        while (hi < text.length && isWordChar(text[hi])) hi++
+        val word = text.substring(lo, hi).trim('-', '\'', '’')
+        return word.takeIf { it.length >= 2 && it.any(Char::isLetter) }
+    }
 
     /** The to-do note as a place quick notes and the search can add to, each as an unticked item. */
     val TODO = NoteTarget("To-do", "refuge:todo", NoteStyle.TASK, withDate = false)

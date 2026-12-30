@@ -63,10 +63,12 @@ fun LimitsScreen(onEdit: (String) -> Unit, onCreate: () -> Unit) {
     val settings by repo.settings.collectAsStateWithLifecycle(initialValue = null)
     val usage by repo.usage.collectAsStateWithLifecycle(initialValue = emptyList())
     val loaded = settings ?: return
+    val todayEvents = app.bedtime.ui.components.rememberTodayUsageEvents().orEmpty()
     LimitsContent(
         limits = loaded.limits,
         usage = usage,
         today = LocalDate.now().toEpochDay(),
+        todayEvents = todayEvents,
         onEdit = onEdit,
         onCreate = onCreate,
         runNudge = loaded.runNudgeMinutes,
@@ -84,9 +86,12 @@ internal fun LimitsContent(
     /** Minutes in a row on the phone before a nudge, or null for none. */
     runNudge: Int? = null,
     onRunNudge: (Int?) -> Unit = {},
+    todayEvents: List<app.bedtime.data.UseEvent> = emptyList(),
 ) {
     val c = Obsidian.colors
     val todayUsage = usage.lastOrNull { it.day == today } ?: UsageDay(today)
+    val dayStart = app.bedtime.service.UsageReader.dayStartMillis(today)
+    val now = System.currentTimeMillis()
     Scaffold(
         containerColor = c.bgPrimary,
         topBar = { ObsidianTopBar("limits", subtitle = "every day, not only in a session") },
@@ -115,7 +120,9 @@ internal fun LimitsContent(
                 }
             }
             items(limits.size, key = { limits[it].id }) { index ->
-                LimitCard(limits[index], todayUsage, today, onClick = { onEdit(limits[index].id) })
+                val limit = limits[index]
+                val effective = Limits.effectiveUsage(limit, todayUsage, todayEvents, dayStart, now)
+                LimitCard(limit, effective, today, onClick = { onEdit(limit.id) })
             }
             // Not one app's limit but the whole phone's: how long in a row before a nudge.
             item(key = "nudge") {

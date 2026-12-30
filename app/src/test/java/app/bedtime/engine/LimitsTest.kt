@@ -212,4 +212,46 @@ class LimitsTest {
         assertFalse(Limits.isLooser(counted.rules, counted.rules.copy(dailyOpens = 2)))
         assertFalse(Limits.isLooser(social.rules, social.rules.copy(dailyOpens = 5)))
     }
+
+    @Test
+    fun usageAccessCountsTimeWhileAccessibilityWasOffAndFreshLimitsStartAtCreation() {
+        val midnight = 1_700_000_000_000L
+        val min = 60_000L
+        val events = listOf(
+            // 40 min on "a" in the morning (09:00–09:40)
+            app.bedtime.data.UseEvent(midnight + 540 * min, app.bedtime.data.UseEvent.Kind.RESUMED, "a"),
+            app.bedtime.data.UseEvent(midnight + 580 * min, app.bedtime.data.UseEvent.Kind.PAUSED, "a"),
+            // 20 min on "a" in the afternoon (16:10–16:30)
+            app.bedtime.data.UseEvent(midnight + 970 * min, app.bedtime.data.UseEvent.Kind.RESUMED, "a"),
+            app.bedtime.data.UseEvent(midnight + 990 * min, app.bedtime.data.UseEvent.Kind.PAUSED, "a"),
+            // Return within 30 s (same visit) for 5 min (16:30:30–16:35:30)
+            app.bedtime.data.UseEvent(midnight + 990 * min + 30_000L, app.bedtime.data.UseEvent.Kind.RESUMED, "a"),
+            app.bedtime.data.UseEvent(midnight + 995 * min + 30_000L, app.bedtime.data.UseEvent.Kind.SCREEN_OFF, ""),
+        )
+        val now = midnight + 1_000 * min
+        // Older limit (made days ago): sees all 65 min from midnight even if Refuge's own counter only recorded 10 min.
+        val refugeOnly = UsageDay(today, seconds = mapOf("a" to 600L))
+        val olderEffective = Limits.effectiveUsage(social, refugeOnly, events, midnight, now)
+        assertEquals(65 * 60L, olderEffective.seconds["a"])
+        assertEquals(social, Limits.exhausted(listOf(social), "a", refugeOnly, events, midnight, now))
+
+        // Brand-new limit created at 16:00 (midnight + 960 min): ignores the 40 min from 09:00 and counts only 25 min since 16:00.
+        val fresh = Limits.save(null, social.copy(id = "fresh", createdDay = 0, createdAt = 0L), today, now = midnight + 960 * min)
+        assertEquals(midnight + 960 * min, fresh.createdAt)
+        val freshEffective = Limits.effectiveUsage(fresh, refugeOnly, events, midnight, now)
+        assertEquals(25 * 60L, freshEffective.seconds["a"])
+        assertNull(Limits.exhausted(listOf(fresh), "a", refugeOnly, events, midnight, now))
+
+        // Opens from Usage Access: morning visit + afternoon visit (30s return merged as same visit) = 2 opens for older, 1 for fresh.
+        // A 500ms flash (e.g. pause cover "Never mind" or live arrival just starting) is NOT counted as an open.
+        val withFlash = events + listOf(
+            app.bedtime.data.UseEvent(now - 500L, app.bedtime.data.UseEvent.Kind.RESUMED, "a"),
+        )
+        assertEquals(2, Limits.androidOpens(withFlash, setOf("a"), midnight, now)["a"])
+        assertEquals(1, Limits.androidOpens(withFlash, setOf("a"), fresh.createdAt, now)["a"])
+
+        // Without Usage Access (empty events), falls back cleanly to Refuge's own count + pending.
+        val fallback = Limits.effectiveUsage(fresh, refugeOnly, emptyList(), midnight, now, pending = mapOf("a" to 120L))
+        assertEquals(720L, fallback.seconds["a"])
+    }
 }

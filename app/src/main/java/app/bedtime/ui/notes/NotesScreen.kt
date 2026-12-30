@@ -38,6 +38,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import kotlinx.coroutines.delay
@@ -229,19 +230,33 @@ internal fun NotesContent(
     if (editing != null) {
         val note = notes.firstOrNull { it.id == editing }
         val todo = editing == Notes.TODO_ID
+        val wordsNote = editing == Notes.WORDS_ID
+        var editWordsRaw by rememberSaveable(editing) { mutableStateOf(false) }
+        val savedWords = remember(note?.text, wordsNote) { if (wordsNote) Notes.savedWords(note?.text.orEmpty()) else emptyList() }
+        if (wordsNote && !editWordsRaw && savedWords.isNotEmpty()) {
+            WordsNoteReader(
+                words = savedWords,
+                onBack = { open = null },
+                onEdit = { editWordsRaw = true },
+                onRemind = note?.let { { reminding = it } },
+                onDelete = note?.let { { open = null; deleteWithUndo(it) } },
+            )
+            return
+        }
         // What the editor started from, fixed once it's open (the note itself changes as it's saved). The
         // to-do's done ones are kept apart, folded by when they were done, under what's still to do.
-        val initial = remember(editing) { note?.text.orEmpty().let { if (todo) Todo.split(it).first else it } }
+        val initial = remember(editing, editWordsRaw) { note?.text.orEmpty().let { if (todo) Todo.split(it).first else it } }
         var done by remember(editing) { mutableStateOf(if (todo) Todo.split(note?.text.orEmpty()).second else emptyList()) }
         val whole = { text: String -> if (todo) Todo.join(text, done) else text }
         val today = java.time.LocalDate.now()
         // A fresh editor for each note, so one never carries another's words.
-        androidx.compose.runtime.key(editing) {
+        androidx.compose.runtime.key(editing, editWordsRaw) {
             NoteEditor(
                 initial = initial,
                 isNew = note == null && initial.isEmpty(),
                 // A new note opens ready to write.
                 focus = note == null && initial.isEmpty(),
+                title = if (wordsNote) "Words" else null,
                 onSave = { text -> whole(text).let { if (it.isNotBlank() && it != note?.text) onSave(editing, it) } },
                 onDone = { text ->
                     val all = whole(text)
@@ -250,11 +265,16 @@ internal fun NotesContent(
                     } else if (all != note?.text) {
                         onSave(editing, all)
                     }
-                    open = null
+                    if (wordsNote && editWordsRaw && Notes.savedWords(all).isNotEmpty()) editWordsRaw = false else open = null
                 },
                 onDelete = note?.let { { open = null; deleteWithUndo(it) } },
                 outside = remember(editing) { app.bedtime.voice.VoiceRecorder.notesEdits(editing) },
                 actions = {
+                    if (wordsNote && editWordsRaw) {
+                        TextButton(onClick = {
+                            editWordsRaw = false
+                        }) { Text("Read", color = Obsidian.colors.accentText) }
+                    }
                     if (onRecord != null && !todo) {
                         IconButton(onClick = { onRecord(editing) }) {
                             Icon(app.bedtime.ui.components.BedtimeIcons.Mic, contentDescription = "record a voice note into it", tint = Obsidian.colors.accentText)
@@ -1049,7 +1069,22 @@ internal fun NoteEditor(
     below: (@Composable (set: (String) -> Unit, current: () -> String) -> Unit)? = null,
 ) {
     val c = Obsidian.colors
+    val context = LocalContext.current
     var value by remember { mutableStateOf(TextFieldValue(initial, TextRange(initial.length))) }
+    val hasDictionaries by androidx.compose.runtime.produceState(false) {
+        this.value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.bedtime.data.StarDicts.names(context).isNotEmpty() }
+    }
+    var lookupWord by remember { mutableStateOf<String?>(null) }
+    val cursorWord = remember(value.text, value.selection, hasDictionaries) {
+        if (!hasDictionaries) null else Notes.wordUnderCursor(value.text, value.selection.min, value.selection.max)
+    }
+    lookupWord?.let { w ->
+        app.bedtime.ui.minimal.WordLookupDialog(
+            word = w,
+            style = app.bedtime.data.HomeStyle(background = c.bgSecondary.toArgb().toLong() and 0xFFFFFFFFL, accent = c.accent.toArgb().toLong() and 0xFFFFFFFFL, textColor = c.textNormal.toArgb().toLong() and 0xFFFFFFFFL),
+            onDismiss = { lookupWord = null },
+        )
+    }
     // Undo and redo, as Obsidian has them: what was written before, a pause in typing (or a mark) at a time.
     var undo by remember { mutableStateOf(emptyList<TextFieldValue>()) }
     var redo by remember { mutableStateOf(emptyList<TextFieldValue>()) }
@@ -1156,6 +1191,25 @@ internal fun NoteEditor(
             }, { value.text })
             Spacer(Modifier.height(24.dp))
             }
+            if (cursorWord != null) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(c.bgPrimaryAlt)
+                        .padding(horizontal = PageGutter, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "look up “$cursorWord” ›",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = c.accentText,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .clickable { lookupWord = cursorWord }
+                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                    )
+                }
+            }
             MarkdownBar(
                 canUndo = undo.isNotEmpty(),
                 canRedo = redo.isNotEmpty(),
@@ -1252,6 +1306,95 @@ private fun BarKey(
                     fontStyle = if (italic) FontStyle.Italic else FontStyle.Normal,
                 ),
             )
+        }
+    }
+}
+
+/**
+ * Saved words note in reading mode: each saved word is a tappable card that opens its full formatted
+ * dictionary definition (or its saved full definition if no dictionary has it); Edit switches to Markdown.
+ */
+@Composable
+private fun WordsNoteReader(
+    words: List<Notes.SavedWord>,
+    onBack: () -> Unit,
+    onEdit: () -> Unit,
+    onRemind: (() -> Unit)?,
+    onDelete: (() -> Unit)?,
+) {
+    val c = Obsidian.colors
+    var lookingUp by remember { mutableStateOf<Notes.SavedWord?>(null) }
+    BackHandler(onBack = onBack)
+    lookingUp?.let { item ->
+        app.bedtime.ui.minimal.WordLookupDialog(
+            word = item.word,
+            fallbackMeaning = item.body,
+            style = app.bedtime.data.HomeStyle(
+                background = c.bgSecondary.toArgb().toLong() and 0xFFFFFFFFL,
+                accent = c.accent.toArgb().toLong() and 0xFFFFFFFFL,
+                textColor = c.textNormal.toArgb().toLong() and 0xFFFFFFFFL,
+            ),
+            onDismiss = { lookingUp = null },
+        )
+    }
+    Scaffold(
+        containerColor = c.bgPrimary,
+        topBar = {
+            ObsidianTopBar("Words", onBack = onBack) {
+                IconButton(onClick = onEdit) { Icon(LineIcons.Edit, contentDescription = "edit markdown", tint = c.accentText) }
+                if (onRemind != null) {
+                    IconButton(onClick = onRemind) { Icon(LineIcons.Notifications, contentDescription = "remind me", tint = c.textMuted) }
+                }
+                if (onDelete != null) {
+                    IconButton(onClick = onDelete) { Icon(LineIcons.Delete, contentDescription = "delete", tint = c.textMuted) }
+                }
+            }
+        },
+    ) { padding ->
+        LazyColumn(
+            Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(start = PageGutter, end = PageGutter, top = 4.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            item(key = "hint") {
+                Text(
+                    "Tap any word for its full definition.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.textFaint,
+                    modifier = Modifier.padding(bottom = 2.dp),
+                )
+            }
+            items(words.size, key = { "${it}-${words[it].word}" }) { i ->
+                val item = words[i]
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(CardRadius))
+                        .background(c.bgSecondary)
+                        .clickable(onClickLabel = "open full definition of ${item.word}") { lookingUp = item }
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        VerbatimText(
+                            item.word,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = c.textNormal,
+                            modifier = Modifier.weight(1f),
+                        )
+                        app.bedtime.ui.components.Chevron()
+                    }
+                    if (item.body.isNotEmpty()) {
+                        VerbatimText(
+                            androidx.compose.ui.text.AnnotatedString(item.body),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = c.textMuted,
+                            maxLines = 4,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
         }
     }
 }

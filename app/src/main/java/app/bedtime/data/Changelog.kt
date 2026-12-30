@@ -13,6 +13,16 @@ data class ChangelogEntry(val versionCode: Int, val versionName: String, val lin
 object Changelog {
     val entries: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            127,
+            "0.9.81",
+            listOf(
+                "Saved dictionary words now keep their full definitions in the Words note, opening in a tappable reader where tapping any word opens its full styled entry (with an Edit button for Markdown); editing any note also offers “look up” for the word under the cursor.",
+                "Added a Font option to the Clock widget (independent on Home and Lock screens) with five built-in defaults: Inter, Inter Light, Josefin Sans, Bricolage, and Playfair (plus your custom font).",
+                "Made empty dots in the small habits widget much clearer with tinted hollow rings, and added all accent color swatches and custom hex colors to the habits widget's colour options.",
+                "Daily app limits now count time and opens from Android's Usage Access when granted, so time spent while accessibility is off still counts, while brand-new limits created mid-day start fresh from when they were made.",
+            ),
+        ),
+        ChangelogEntry(
             126,
             "0.9.80",
             listOf(

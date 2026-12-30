@@ -8,6 +8,7 @@ import app.bedtime.data.LimitRules
 import app.bedtime.data.OutOfTime
 import app.bedtime.data.UnlockConfig
 import app.bedtime.data.UsageDay
+import app.bedtime.data.UseEvent
 
 /**
  * The pause before opening an app: how long, how long "open anyway" lasts once you leave, and the key
@@ -99,13 +100,180 @@ object Limits {
     fun outOfOpens(limits: List<AppLimit>, pkg: String, usage: UsageDay): AppLimit? =
         covering(limits, pkg, usage.day).firstOrNull { (opensLeft(it, pkg, usage) ?: 1) <= 0 }
 
+    /** Same as [outOfOpens], incorporating Android Usage Access [events] when available. */
+    fun outOfOpens(
+        limits: List<AppLimit>,
+        pkg: String,
+        usage: UsageDay,
+        events: List<UseEvent>,
+        dayStartMillis: Long,
+        now: Long,
+    ): AppLimit? = covering(limits, pkg, usage.day).firstOrNull { limit ->
+        (opensLeft(limit, pkg, effectiveUsage(limit, usage, events, dayStartMillis, now)) ?: 1) <= 0
+    }
+
     /** The first limit whose budget for [pkg] has run out, if any. */
     fun exhausted(limits: List<AppLimit>, pkg: String, usage: UsageDay, unsaved: Map<String, Long> = emptyMap()): AppLimit? =
         covering(limits, pkg, usage.day).firstOrNull { (secondsLeft(it, pkg, usage, unsaved) ?: 1L) <= 0L }
 
+    /** Same as [exhausted], incorporating Android Usage Access [events] when available. */
+    fun exhausted(
+        limits: List<AppLimit>,
+        pkg: String,
+        usage: UsageDay,
+        events: List<UseEvent>,
+        dayStartMillis: Long,
+        now: Long,
+        unsaved: Map<String, Long> = emptyMap(),
+    ): AppLimit? = covering(limits, pkg, usage.day).firstOrNull { limit ->
+        (secondsLeft(limit, pkg, effectiveUsage(limit, usage, events, dayStartMillis, now, unsaved)) ?: 1L) <= 0L
+    }
+
     /** The least time left for [pkg] across its limits, or null if none of them has a budget. */
     fun leastLeft(limits: List<AppLimit>, pkg: String, usage: UsageDay, unsaved: Map<String, Long> = emptyMap()): Long? =
         covering(limits, pkg, usage.day).mapNotNull { secondsLeft(it, pkg, usage, unsaved) }.minOrNull()
+
+    /** Same as [leastLeft], incorporating Android Usage Access [events] when available. */
+    fun leastLeft(
+        limits: List<AppLimit>,
+        pkg: String,
+        usage: UsageDay,
+        events: List<UseEvent>,
+        dayStartMillis: Long,
+        now: Long,
+        unsaved: Map<String, Long> = emptyMap(),
+    ): Long? = covering(limits, pkg, usage.day).mapNotNull { limit ->
+        secondsLeft(limit, pkg, effectiveUsage(limit, usage, events, dayStartMillis, now, unsaved))
+    }.minOrNull()
+
+    /**
+     * Start of [limit]'s counting window on [today]: local midnight, or [AppLimit.createdAt] on its
+     * creation day so a brand-new limit created mid-day starts fresh.
+     */
+    fun windowStart(limit: AppLimit, today: Long, dayStartMillis: Long): Long =
+        if (limit.createdDay == today && limit.createdAt > dayStartMillis) limit.createdAt else dayStartMillis
+
+    /**
+     * Foreground seconds spent in each package of [packages] from Android [events] within
+     * [windowStart]..[now], matching [app.bedtime.data.PhoneUsage]'s RESUMED / PAUSED / SCREEN_OFF rules.
+     */
+    fun androidSeconds(events: List<UseEvent>, packages: Set<String>, windowStart: Long, now: Long): Map<String, Long> {
+        if (events.isEmpty() || packages.isEmpty() || now <= windowStart) return emptyMap()
+        val out = mutableMapOf<String, Long>()
+        var current: String? = null
+        var started = 0L
+        fun close(at: Long) {
+            val pkg = current
+            if (pkg != null && pkg in packages) {
+                val a = maxOf(started, windowStart)
+                val b = minOf(at, now)
+                if (b > a) out[pkg] = (out[pkg] ?: 0L) + (b - a)
+            }
+            current = null
+        }
+        for (e in events.sortedBy { it.at }) {
+            if (e.at > now) break
+            when (e.kind) {
+                UseEvent.Kind.RESUMED -> if (current != e.pkg) {
+                    close(e.at)
+                    current = e.pkg
+                    started = e.at
+                }
+                UseEvent.Kind.PAUSED -> if (current == e.pkg) close(e.at)
+                UseEvent.Kind.SCREEN_OFF -> close(e.at)
+                UseEvent.Kind.UNLOCK -> Unit
+            }
+        }
+        close(now)
+        return out.mapValues { it.value / 1000L }.filterValues { it > 0L }
+    }
+
+    /**
+     * Distinct visits to each package in [packages] from Android [events] within [windowStart]..[now],
+     * counting only visits lasting at least [minVisitMs] (so brief cover/pause flashes and the live
+     * arrival being checked right now aren't counted as completed opens) and merging returns within
+     * [sameVisitMs] as the same visit (matching LimitTracker).
+     */
+    fun androidOpens(
+        events: List<UseEvent>,
+        packages: Set<String>,
+        windowStart: Long,
+        now: Long,
+        sameVisitMs: Long = 60_000L,
+        minVisitMs: Long = 3_000L,
+    ): Map<String, Int> {
+        if (events.isEmpty() || packages.isEmpty() || now <= windowStart) return emptyMap()
+        val out = mutableMapOf<String, Int>()
+        var current: String? = null
+        var started = 0L
+        val lastLeft = mutableMapOf<String, Long>()
+        fun close(at: Long) {
+            val pkg = current
+            current = null
+            if (pkg == null) return
+            val a = maxOf(started, windowStart)
+            val b = minOf(at, now)
+            if (pkg in packages && started >= windowStart && b - a >= minVisitMs) {
+                val prevLeft = lastLeft[pkg]
+                if (prevLeft == null || started - prevLeft >= sameVisitMs) {
+                    out[pkg] = (out[pkg] ?: 0) + 1
+                }
+                lastLeft[pkg] = b
+            }
+        }
+        for (e in events.sortedBy { it.at }) {
+            if (e.at > now) break
+            when (e.kind) {
+                UseEvent.Kind.RESUMED -> if (current != e.pkg) {
+                    close(e.at)
+                    current = e.pkg
+                    started = e.at
+                }
+                UseEvent.Kind.PAUSED -> if (current == e.pkg) close(e.at)
+                UseEvent.Kind.SCREEN_OFF -> close(e.at)
+                UseEvent.Kind.UNLOCK -> Unit
+            }
+        }
+        close(now)
+        return out
+    }
+
+    /**
+     * Effective [UsageDay] for [limit] up to [now], folding in [pending] seconds and Android Usage
+     * Access [events] (when available). Callers should NOT pass [pending] again to [secondsLeft].
+     */
+    fun effectiveUsage(
+        limit: AppLimit,
+        usage: UsageDay,
+        events: List<UseEvent>,
+        dayStartMillis: Long,
+        now: Long,
+        pending: Map<String, Long> = emptyMap(),
+    ): UsageDay {
+        val pkgs = limit.rules.apps
+        if (events.isEmpty()) {
+            if (pending.isEmpty()) return usage
+            return usage.copy(seconds = usage.seconds + pending.map { (k, v) -> k to (usage.seconds[k] ?: 0L) + v })
+        }
+        val start = windowStart(limit, usage.day, dayStartMillis)
+        val aSec = androidSeconds(events, pkgs, start, now)
+        val aOpens = if (limit.rules.dailyOpens != null) androidOpens(events, pkgs, start, now) else emptyMap()
+        val freshToday = limit.createdDay == usage.day && limit.createdAt > dayStartMillis
+        val mergedSec = usage.seconds + pkgs.associateWith { pkg ->
+            val android = aSec[pkg] ?: 0L
+            val pend = pending[pkg] ?: 0L
+            if (freshToday) maxOf(android, pend) else maxOf((usage.seconds[pkg] ?: 0L) + pend, android)
+        }
+        val mergedOpens = if (limit.rules.dailyOpens == null) {
+            usage.launches
+        } else {
+            usage.launches + pkgs.associateWith { pkg ->
+                val android = aOpens[pkg] ?: 0
+                if (freshToday) android else maxOf(usage.launches[pkg] ?: 0, android)
+            }
+        }
+        return usage.copy(seconds = mergedSec, launches = mergedOpens)
+    }
 
     /**
      * The pause before opening [pkg] if any limit asks for one: the longest pause, with its time open,
@@ -134,10 +302,10 @@ object Limits {
      * get more — is saved but waits for midnight, so it can't be used to get round today's limit.
      * A limit made today can be changed freely until the day ends: nothing has been given up yet.
      */
-    fun save(existing: AppLimit?, edited: AppLimit, today: Long): AppLimit {
-        if (existing == null) return edited.copy(next = null, deleteFromDay = null, createdDay = today)
+    fun save(existing: AppLimit?, edited: AppLimit, today: Long, now: Long = System.currentTimeMillis()): AppLimit {
+        if (existing == null) return edited.copy(next = null, deleteFromDay = null, createdDay = today, createdAt = now)
         val current = settle(listOf(existing), today).firstOrNull() ?: existing
-        val base = edited.copy(createdDay = current.createdDay, deleteFromDay = null)
+        val base = edited.copy(createdDay = current.createdDay, createdAt = current.createdAt, deleteFromDay = null)
         return when {
             current.createdDay == today || !isLooser(current.rules, edited.rules) -> base.copy(next = null)
             else -> base.copy(rules = current.rules, next = edited.rules, nextFromDay = today + 1)

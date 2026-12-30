@@ -11,9 +11,11 @@ import app.bedtime.data.AppLimit
 import app.bedtime.data.Problems
 import app.bedtime.data.Repository
 import app.bedtime.data.UsageDay
+import app.bedtime.data.UseEvent
 import app.bedtime.engine.Limits
 import app.bedtime.ui.blocked.BlockedActivity
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
@@ -112,6 +114,11 @@ internal class LimitTracker(
     private val warned = mutableSetOf<String>()
     private var warnedDay = 0L
 
+    /** Today's Android Usage Access events, cached briefly so limits count time even while accessibility was off. */
+    @Volatile private var androidEvents: List<UseEvent> = emptyList()
+    @Volatile private var androidFetchedAt = 0L
+    @Volatile private var androidDay = 0L
+
     private val tick = Runnable { onTick() }
 
     fun start() {
@@ -121,6 +128,28 @@ internal class LimitTracker(
                 writing.clear()
             }
         }
+        refreshAndroidEventsAsync()
+    }
+
+    private fun refreshAndroidEventsAsync() {
+        scope.launch(Dispatchers.IO) { readAndroidEvents() }
+    }
+
+    private fun readAndroidEvents(): List<UseEvent> {
+        val now = System.currentTimeMillis()
+        val day = today()
+        val events = UsageReader.todayEvents(context, now = now)
+        androidEvents = events
+        androidFetchedAt = SystemClock.elapsedRealtime()
+        androidDay = day
+        return events
+    }
+
+    /** Returns today's Android events, refreshing synchronously only when stale by >10 s or on a new day. */
+    private fun currentAndroidEvents(): List<UseEvent> {
+        val day = today()
+        val stale = androidDay != day || SystemClock.elapsedRealtime() - androidFetchedAt > ANDROID_STALE_MS
+        return if (stale) readAndroidEvents() else androidEvents
     }
 
     private fun today(): Long = LocalDate.now().toEpochDay()
@@ -224,7 +253,10 @@ internal class LimitTracker(
         if (!limited(pkg)) return false
         val day = todayUsage()
         val pending = pendingSeconds()
-        Limits.exhausted(limits, pkg, day, pending)?.let { limit ->
+        val now = System.currentTimeMillis()
+        val dayStart = UsageReader.dayStartMillis(day.day)
+        val events = currentAndroidEvents()
+        Limits.exhausted(limits, pkg, day, events, dayStart, now, pending)?.let { limit ->
             // Written down first, so the cover sees the same minutes we do.
             flush()
             cover(BlockedActivity.limitIntent(context, pkg, limit.id))
@@ -234,7 +266,7 @@ internal class LimitTracker(
             // Back within a minute is the same visit, not another open.
             val fresh = lastLeft[pkg]?.let { SystemClock.elapsedRealtime() - it < OPEN_AGAIN_MS } != true
             if (fresh) {
-                Limits.outOfOpens(limits, pkg, day)?.let { limit ->
+                Limits.outOfOpens(limits, pkg, day, events, dayStart, now)?.let { limit ->
                     cover(BlockedActivity.limitIntent(context, pkg, limit.id, opens = true))
                     return true
                 }
@@ -314,7 +346,9 @@ internal class LimitTracker(
     /** While a limited app is in front, look again when its time runs out, and at least each minute. */
     private fun scheduleTick(pkg: String) {
         handler.removeCallbacks(tick)
-        val left = Limits.leastLeft(limits, pkg, todayUsage(), pendingSeconds())
+        val day = todayUsage()
+        val now = System.currentTimeMillis()
+        val left = Limits.leastLeft(limits, pkg, day, androidEvents, UsageReader.dayStartMillis(day.day), now, pendingSeconds())
         val wait = if (left == null) 60_000L else ((left - if (left > 60) 60 else 0) * 1000L).coerceIn(1_000L, 60_000L)
         handler.postDelayed(tick, wait)
     }
@@ -322,7 +356,10 @@ internal class LimitTracker(
     private fun onTick() {
         val pkg = current ?: return
         flush()
-        val left = Limits.leastLeft(limits, pkg, todayUsage(), pendingSeconds())
+        val day = todayUsage()
+        val now = System.currentTimeMillis()
+        val events = currentAndroidEvents()
+        val left = Limits.leastLeft(limits, pkg, day, events, UsageReader.dayStartMillis(day.day), now, pendingSeconds())
         if (left != null && left in 1..60) warn(pkg)
         check(pkg, arrived = false)
     }
@@ -343,6 +380,9 @@ internal class LimitTracker(
 
         /** At least this long in a limit's apps, for leaving them to ask "how do you feel now?", where the limit does. */
         const val AFTER_MS = 60_000L
+
+        /** How long today's cached Android Usage Access events stay fresh before re-querying. */
+        const val ANDROID_STALE_MS = 10_000L
     }
 
     private fun cover(intent: android.content.Intent) {

@@ -15,6 +15,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import app.bedtime.R
 import app.bedtime.data.AppFont
+import app.bedtime.data.ClockFont
 import java.io.File
 
 /**
@@ -37,6 +38,10 @@ object AppFonts {
         Font(R.font.fraunces_italic, style = FontStyle.Italic),
     )
     private val spectral = FontFamily(Font(R.font.spectral_400), Font(R.font.spectral_italic, style = FontStyle.Italic))
+    private val interLight = FontFamily(Font(R.font.inter_light))
+    private val josefin = FontFamily(Font(R.font.josefin_sans_light))
+    private val bricolage = FontFamily(Font(R.font.bricolage_light))
+    private val playfair = FontFamily(Font(R.font.playfair_display))
 
     /** What each is called where you choose it. */
     fun label(font: AppFont, customName: String?): String = when (font) {
@@ -46,6 +51,27 @@ object AppFonts {
         AppFont.FRAUNCES -> "Fraunces"
         AppFont.SPECTRAL -> "Spectral"
         AppFont.CUSTOM -> customName ?: "Your font"
+    }
+
+    /** What each clock font is called in the Clock widget's options. */
+    fun clockLabel(font: ClockFont, customName: String?): String = when (font) {
+        ClockFont.INTER -> "Inter"
+        ClockFont.INTER_LIGHT -> "Inter Light"
+        ClockFont.JOSEFIN -> "Josefin Sans"
+        ClockFont.BRICOLAGE -> "Bricolage"
+        ClockFont.PLAYFAIR -> "Playfair"
+        ClockFont.CUSTOM -> customName ?: "Your font"
+    }
+
+    /** The clock's font family; null follows the screen's [fallback] font. */
+    fun clockFamily(context: Context, font: ClockFont?, fallback: AppFont): FontFamily = when (font) {
+        null -> family(context, fallback)
+        ClockFont.INTER -> Inter
+        ClockFont.INTER_LIGHT -> interLight
+        ClockFont.JOSEFIN -> josefin
+        ClockFont.BRICOLAGE -> bricolage
+        ClockFont.PLAYFAIR -> playfair
+        ClockFont.CUSTOM -> family(context, AppFont.CUSTOM)
     }
 
     /** Serifs set a quote in italics; sans-serifs and your own font stay upright, as Inter always has. */

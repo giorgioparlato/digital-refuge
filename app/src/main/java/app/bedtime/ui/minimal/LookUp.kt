@@ -187,7 +187,7 @@ internal fun WordResults(
                                 modifier = Modifier.clip(RoundedCornerShape(50)).clickable { opened = opened + d.dictionary }.padding(vertical = 2.dp),
                             )
                         }
-                        // Kept in the words note, with a little of its meaning; once is enough.
+                        // Kept in the words note, with its full meaning; once is enough.
                         val wordsNote = refugeWords.firstOrNull { it.id == app.bedtime.data.Notes.WORDS_ID }?.text.orEmpty()
                         val kept = wordsNote.lines().any { it.startsWith("- **${d.word}**", ignoreCase = true) }
                         Text(
@@ -195,7 +195,7 @@ internal fun WordResults(
                             style = MaterialTheme.typography.labelLarge,
                             color = if (kept) p.faint else p.accent,
                             modifier = Modifier.clip(RoundedCornerShape(50))
-                                .clickable(enabled = !kept) { scope.launch { repo.saveWord(d.word, StarDicts.preview(d, 120)) } }
+                                .clickable(enabled = !kept) { scope.launch { repo.saveWord(d.word, StarDicts.fullText(d)) } }
                                 .padding(vertical = 2.dp),
                         )
                     }
@@ -255,6 +255,103 @@ internal fun NoteReader(note: FoundNote, style: HomeStyle, onBack: () -> Unit) {
     Text(note.where, style = MaterialTheme.typography.labelSmall, color = p.faint)
     Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
         VerbatimText(text.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = p.text)
+    }
+}
+
+/**
+ * Full dictionary look-up sheet opened from a note (or the `# words` note): shows every dictionary's
+ * full formatted entry with clickable cross-links, falling back to [fallbackMeaning] if no dictionary
+ * has an entry for the original [word].
+ */
+@Composable
+internal fun WordLookupDialog(
+    word: String,
+    style: HomeStyle,
+    onDismiss: () -> Unit,
+    fallbackMeaning: String? = null,
+) {
+    val context = LocalContext.current
+    val p = style.palette()
+    var history by remember(word) { mutableStateOf(listOf(word)) }
+    val current = history.last()
+    val entries by produceState<List<Definition>?>(null, current) {
+        value = withContext(Dispatchers.IO) { StarDicts.define(context, current) }
+    }
+    TopPanel(onDismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .background(p.background)
+                .border(1.dp, p.faint.copy(alpha = 0.25f), RoundedCornerShape(24.dp))
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (history.size > 1) {
+                    Text(
+                        "‹ ${history[history.lastIndex - 1]}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = p.accent,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .clickable { history = history.dropLast(1) }
+                            .padding(end = 10.dp, top = 4.dp, bottom = 4.dp),
+                    )
+                }
+                VerbatimText(
+                    current,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = p.text,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    "Done",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = p.faint,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .clickable(onClick = onDismiss)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
+            Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
+                when {
+                    entries == null -> Unit
+                    entries!!.isNotEmpty() -> WordResults(
+                        style = style,
+                        word = current,
+                        lookUp = LookUpWith(notes = false),
+                        vault = null,
+                        whole = true,
+                        onWord = { next -> if (!next.equals(current, ignoreCase = true)) history = history + next },
+                        onRead = {},
+                    )
+                    current == word && !fallbackMeaning.isNullOrBlank() -> VerbatimText(
+                        fallbackMeaning,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = p.text,
+                    )
+                    else -> {
+                        Text(
+                            "No dictionary entry for “$current”.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = p.faint,
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        )
+                        WordResults(
+                            style = style,
+                            word = current,
+                            lookUp = LookUpWith(notes = false),
+                            vault = null,
+                            whole = true,
+                            onWord = { next -> if (!next.equals(current, ignoreCase = true)) history = history + next },
+                            onRead = {},
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -119,8 +119,9 @@ internal fun habitsSlot(
             )
             return@ret
         }
+        val customTint = style.habitsTint?.let(::Color)
         if (style.habitsDots) {
-            HabitsDots(shown, marks, today, p.text, p.faint, p.accent, Modifier, onOpenAll, onHold, label = style.habitsLabel, dotColor = style.habitsColor)
+            HabitsDots(shown, marks, today, p.text, p.faint, p.accent, Modifier, onOpenAll, onHold, label = style.habitsLabel, dotColor = style.habitsColor, customTint = customTint)
             return@ret
         }
         // A set, tapped anywhere on its line: its steps, to tick each, and the way on to it.
@@ -132,6 +133,7 @@ internal fun habitsSlot(
             onOpen = { h -> if (h.isSet) steps = h.id else onOpen(h) },
             onHold = onHold,
             dotColor = style.habitsColor,
+            customTint = customTint,
         )
         shown.firstOrNull { it.id == steps }?.let { habit ->
             HomeSheetDialog({ steps = null }) {

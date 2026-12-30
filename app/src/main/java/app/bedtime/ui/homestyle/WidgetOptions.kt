@@ -125,13 +125,25 @@ object WidgetOptions {
         habitShown: (id: String, shown: Boolean) -> Unit = { _, _ -> },
         weatherHeard: String? = null,
     ): List<WidgetOption> = when (module) {
-        Module.CLOCK -> listOf(
-            WidgetOption.Choice(
-                "Size",
-                listOf("Very small" to ClockSize.VERY_SMALL, "Small" to ClockSize.SMALL, "Medium" to ClockSize.MEDIUM, "Large" to ClockSize.LARGE),
-                style.clockSize,
-            ) { change(style.copy(clockSize = it)) },
-        )
+        Module.CLOCK -> {
+            val fontChoices = buildList<Pair<String, app.bedtime.data.ClockFont?>> {
+                if (style.font != app.bedtime.data.AppFont.INTER) add("Same as screen" to null)
+                addAll(
+                    app.bedtime.data.ClockFont.entries
+                        .filter { it != app.bedtime.data.ClockFont.CUSTOM || style.customFontName != null }
+                        .map { app.bedtime.ui.theme.AppFonts.clockLabel(it, style.customFontName) to it },
+                )
+            }
+            val selectedFont = style.clockFont ?: if (style.font == app.bedtime.data.AppFont.INTER) app.bedtime.data.ClockFont.INTER else null
+            listOf(
+                WidgetOption.Choice(
+                    "Size",
+                    listOf("Very small" to ClockSize.VERY_SMALL, "Small" to ClockSize.SMALL, "Medium" to ClockSize.MEDIUM, "Large" to ClockSize.LARGE),
+                    style.clockSize,
+                ) { change(style.copy(clockSize = it)) },
+                WidgetOption.Choice("Font", fontChoices, selectedFont) { change(style.copy(clockFont = it)) },
+            )
+        }
         Module.WEATHER -> listOf(
             WidgetOption.Hint(
                 "The weather comes from Breezy Weather, a free app. Refuge itself never goes online. " +
@@ -305,8 +317,11 @@ object WidgetOptions {
             WidgetOption.Choice(
                 "Colour",
                 listOf("Their own" to HabitsColor.HABIT, "Accent" to HabitsColor.ACCENT, "Text" to HabitsColor.TEXT),
-                style.habitsColor,
-            ) { change(style.copy(habitsColor = it)) },
+                if (style.habitsTint == null) style.habitsColor else null,
+            ) { change(style.copy(habitsColor = it, habitsTint = null)) },
+            WidgetOption.Colour("Or pick a colour", AccentPresets, style.habitsTint, automatic = null) {
+                change(style.copy(habitsTint = it))
+            },
             WidgetOption.Choice("Show", listOf("The ones I choose" to false, "What today needs" to true), style.habitsDue) { change(style.copy(habitsDue = it)) },
             if (style.habitsDue) {
                 WidgetOption.Switch("Keep the done ones", "Off, each goes once it's done today", style.habitsKeepDone) { change(style.copy(habitsKeepDone = it)) }
@@ -355,7 +370,7 @@ internal fun WidgetOptionsPage(options: List<WidgetOption>, onOpen: (String) -> 
                     val choice = option as WidgetOption.Choice<Any?>
                     val index = choice.options.indexOfFirst { it.second == choice.selected }
                     if (choice.options.size <= 5 && choice.options.all { it.first.length <= 10 }) {
-                        SegmentedChoice(choice.options.map { it.first }, index.coerceAtLeast(0), { choice.pick(choice.options[it].second) })
+                        SegmentedChoice(choice.options.map { it.first }, index, { choice.pick(choice.options[it].second) })
                     } else {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             choice.options.forEachIndexed { i, (name, value) -> QuickChip(name, i == index) { choice.pick(value) } }

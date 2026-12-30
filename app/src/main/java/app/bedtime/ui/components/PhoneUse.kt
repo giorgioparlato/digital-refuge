@@ -98,3 +98,24 @@ fun rememberUseMonths(): Map<String, UsageMonth> {
     val own = UseMonths.own(kept, PhoneUsage.fromRecords(usage).values)
     return UseMonths.merge(android, own)
 }
+
+/**
+ * Today's Android Usage Access events (refreshed on resume and every 30 s while in view) for daily
+ * app limit cards and covers. Returns null while the first read is in flight, empty without access.
+ */
+@Composable
+fun rememberTodayUsageEvents(): List<app.bedtime.data.UseEvent>? {
+    val context = LocalContext.current
+    var tick by remember { mutableStateOf(0) }
+    LifecycleResumeEffect(Unit) {
+        tick++
+        onPauseOrDispose { }
+    }
+    val events by produceState<List<app.bedtime.data.UseEvent>?>(null, tick) {
+        while (true) {
+            value = withContext(Dispatchers.IO) { UsageReader.todayEvents(context) }
+            delay(30_000)
+        }
+    }
+    return events
+}

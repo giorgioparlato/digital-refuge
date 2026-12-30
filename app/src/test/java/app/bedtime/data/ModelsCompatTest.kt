@@ -75,9 +75,17 @@ class ModelsCompatTest {
         val style = AppJson.decodeFromString(HomeStyle.serializer(), """{"showQuote":true}""")
         assertEquals(AppFont.INTER, style.font)
         assertEquals(AppFont.INTER, style.quoteFont)
+        assertNull(style.clockFont)
+        assertNull(style.habitsTint)
         assertEquals(false, style.lockNotifications)
         assertEquals(emptySet<String>(), style.lockNotificationApps)
         assertEquals(DEFAULT_QUICK_REPLIES, style.quickReplies)
+        // Independent Home & Lock edits for clockFont and habitsTint stay isolated.
+        val lockChanged = style.edit(Screen.LOCK) { it.copy(clockFont = ClockFont.PLAYFAIR, habitsTint = 0xFFE0B243L) }
+        assertNull(lockChanged.on(Screen.HOME).clockFont)
+        assertEquals(ClockFont.PLAYFAIR, lockChanged.on(Screen.LOCK).clockFont)
+        assertNull(lockChanged.on(Screen.HOME).habitsTint)
+        assertEquals(0xFFE0B243L, lockChanged.on(Screen.LOCK).habitsTint)
     }
 
     @Test

@@ -250,13 +250,21 @@ internal fun WidgetSheetContent(
                                     verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     choice.options.forEach { (name, value) ->
-                                        val font = value as? AppFont
+                                        val appFont = value as? AppFont
+                                        val clockFont = value as? app.bedtime.data.ClockFont
+                                        val fontFamily = when {
+                                            appFont != null -> AppFonts.family(context, appFont)
+                                            clockFont != null -> AppFonts.clockFamily(context, clockFont, style.font)
+                                            choice.label == "Font" && value == null -> AppFonts.family(context, style.font)
+                                            else -> null
+                                        }
+                                        val fontStyle = appFont?.let { AppFonts.quoteStyle(it) }
                                         Chip(
                                             name,
                                             value == choice.selected,
                                             p,
-                                            fontFamily = font?.let { AppFonts.family(context, it) },
-                                            fontStyle = font?.let { AppFonts.quoteStyle(it) },
+                                            fontFamily = fontFamily,
+                                            fontStyle = fontStyle,
                                         ) { choice.pick(value) }
                                     }
                                 }

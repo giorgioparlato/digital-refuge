@@ -107,6 +107,7 @@ internal fun PauseScreen(
     }
     // The limit whose pause this is: the one asking the longest, as the pause itself is.
     val usage by Repository.get(context).usage.collectAsStateWithLifecycle(initialValue = null)
+    val todayEvents = app.bedtime.ui.components.rememberTodayUsageEvents().orEmpty()
     val today = LocalDate.now().toEpochDay()
     val limit = settings?.let { loaded ->
         Limits.covering(loaded.limits, pkg, today).filter { (it.rules.pauseSeconds ?: 0) > 0 }.maxByOrNull { it.rules.pauseSeconds ?: 0 }
@@ -117,7 +118,11 @@ internal fun PauseScreen(
         limit?.let { CoverMessages.pick(it.message, CoverMessages.all(loaded)) }
     }
     // How much of the limit is gone today, at the top.
-    val where = limit?.let { limitWhere(it, pkg, usage?.lastOrNull { d -> d.day == today } ?: UsageDay(today)) }
+    val where = limit?.let {
+        val raw = usage?.lastOrNull { d -> d.day == today } ?: UsageDay(today)
+        val effective = Limits.effectiveUsage(it, raw, todayEvents, app.bedtime.service.UsageReader.dayStartMillis(today), System.currentTimeMillis())
+        limitWhere(it, pkg, effective)
+    }
     var left by rememberSaveable(pkg, opens) { mutableIntStateOf(if (typing > 0) 0 else seconds) }
     var typed by rememberSaveable(pkg, opens) { mutableStateOf(typing <= 0) }
     LaunchedEffect(pkg, opens) {
@@ -276,8 +281,12 @@ internal fun LimitScreen(pkg: String, limitId: String, onHome: () -> Unit, onFin
     var granted by remember { mutableStateOf(false) }
     var writing by rememberSaveable { mutableStateOf(false) }
     val today = LocalDate.now().toEpochDay()
-    val day = usage?.lastOrNull { it.day == today } ?: UsageDay(today)
+    val rawDay = usage?.lastOrNull { it.day == today } ?: UsageDay(today)
+    val todayEvents = app.bedtime.ui.components.rememberTodayUsageEvents()
     val limit: AppLimit? = settings?.let { s -> Limits.settle(s.limits, today).firstOrNull { it.id == limitId } }
+    val day = limit?.let {
+        Limits.effectiveUsage(it, rawDay, todayEvents.orEmpty(), app.bedtime.service.UsageReader.dayStartMillis(today), System.currentTimeMillis())
+    } ?: rawDay
     val message = remember(limitId, limit == null) {
         val loaded = settings ?: return@remember null
         limit?.let { CoverMessages.pick(it.message, CoverMessages.all(loaded)) }
@@ -290,8 +299,8 @@ internal fun LimitScreen(pkg: String, limitId: String, onHome: () -> Unit, onFin
     }
 
     // Deleted, changed, lifted or given more time since: nothing left to cover.
-    LaunchedEffect(settings, usage) {
-        if (settings != null && usage != null && !stillOut && !granted) onFinish()
+    LaunchedEffect(settings, usage, todayEvents) {
+        if (settings != null && usage != null && todayEvents != null && !stillOut && !granted) onFinish()
     }
     Surface(Modifier.fillMaxSize(), color = c.bgPrimary) {
         if (limit == null) return@Surface

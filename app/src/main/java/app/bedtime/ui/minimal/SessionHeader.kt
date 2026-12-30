@@ -163,6 +163,7 @@ internal fun SessionHeader(
                         style = MaterialTheme.typography.displayLarge.copy(
                             fontSize = (76 * clock).sp,
                             lineHeight = (84 * clock).sp,
+                            fontFamily = AppFonts.clockFamily(context, style.clockFont, style.font),
                             fontFeatureSettings = "tnum",
                         ),
                         color = p.text,

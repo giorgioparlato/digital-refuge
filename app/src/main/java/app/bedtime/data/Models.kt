@@ -253,6 +253,7 @@ data class LockLook(
     val textSize: TextSize? = null,
     val font: AppFont? = null,
     val quoteFont: AppFont? = null,
+    val clockFont: ClockFont? = null,
     val clockSize: ClockSize? = null,
     val quoteRefresh: QuoteRefresh? = null,
     val noteLines: Int? = null,
@@ -267,6 +268,7 @@ data class LockLook(
     val habitsLabel: Boolean? = null,
     val habitsPlace: HabitsPlace? = null,
     val habitsColor: HabitsColor? = null,
+    val habitsTint: Long? = null,
 )
 
 /** A button at the home screen's foot. Unlock and emergency are always there in sessions; the rest are chosen. */
@@ -377,6 +379,8 @@ data class HomeStyle(
     val font: AppFont = AppFont.INTER,
     /** The quote, chosen apart from the rest: Inter as it always was, or a serif in italics. */
     val quoteFont: AppFont = AppFont.INTER,
+    /** The clock's own font; null follows the screen's [font]. */
+    val clockFont: ClockFont? = null,
     /** The name of the font file you added, if any; the file itself lives in the app's own storage. */
     val customFontName: String? = null,
     val clockSize: ClockSize = ClockSize.MEDIUM,
@@ -442,6 +446,8 @@ data class HomeStyle(
     val habitsPlace: HabitsPlace = HabitsPlace.ROW,
     /** What colour the habits widget uses for filled dots: each habit's own, the screen's accent, or its text colour. */
     val habitsColor: HabitsColor = HabitsColor.HABIT,
+    /** Optional fixed ARGB colour for the habits widget's dots (from all accent presets or custom hex); null follows [habitsColor]. */
+    val habitsTint: Long? = null,
     /** Room above the lock screen's clock; null takes the home screen's [topSpace]. */
     val lockTopSpace: TopSpace? = null,
     /** How the distraction tracker looks on the home screen, and on the lock screen (null: as on home). */
@@ -469,6 +475,7 @@ data class HomeStyle(
         textSize = lock.textSize ?: textSize,
         font = lock.font ?: font,
         quoteFont = lock.quoteFont ?: quoteFont,
+        clockFont = lock.clockFont ?: clockFont,
         clockSize = lock.clockSize ?: clockSize,
         quoteRefresh = lock.quoteRefresh ?: quoteRefresh,
         noteLines = lock.noteLines ?: noteLines,
@@ -483,6 +490,7 @@ data class HomeStyle(
         habitsLabel = lock.habitsLabel ?: habitsLabel,
         habitsPlace = lock.habitsPlace ?: habitsPlace,
         habitsColor = lock.habitsColor ?: habitsColor,
+        habitsTint = lock.habitsTint ?: habitsTint,
     )
 
     /**
@@ -503,6 +511,7 @@ data class HomeStyle(
                     textSize = kept({ it.textSize }, lock.textSize),
                     font = kept({ it.font }, lock.font),
                     quoteFont = kept({ it.quoteFont }, lock.quoteFont),
+                    clockFont = kept({ it.clockFont }, lock.clockFont),
                     clockSize = kept({ it.clockSize }, lock.clockSize),
                     quoteRefresh = kept({ it.quoteRefresh }, lock.quoteRefresh),
                     noteLines = kept({ it.noteLines }, lock.noteLines),
@@ -517,6 +526,7 @@ data class HomeStyle(
                     habitsLabel = kept({ it.habitsLabel }, lock.habitsLabel),
                     habitsPlace = kept({ it.habitsPlace }, lock.habitsPlace),
                     habitsColor = kept({ it.habitsColor }, lock.habitsColor),
+                    habitsTint = kept({ it.habitsTint }, lock.habitsTint),
                 ),
                 lockWeatherStyle = lockWeatherStyle ?: weatherStyle.takeIf { after.weatherStyle != weatherStyle },
                 lockTopSpace = lockTopSpace ?: topSpace.takeIf { after.topSpace != topSpace },
@@ -533,6 +543,7 @@ data class HomeStyle(
             textSize = own({ it.textSize }, lock.textSize),
             font = own({ it.font }, lock.font),
             quoteFont = own({ it.quoteFont }, lock.quoteFont),
+            clockFont = own({ it.clockFont }, lock.clockFont),
             clockSize = own({ it.clockSize }, lock.clockSize),
             quoteRefresh = own({ it.quoteRefresh }, lock.quoteRefresh),
             noteLines = own({ it.noteLines }, lock.noteLines),
@@ -547,24 +558,25 @@ data class HomeStyle(
             habitsLabel = own({ it.habitsLabel }, lock.habitsLabel),
             habitsPlace = own({ it.habitsPlace }, lock.habitsPlace),
             habitsColor = own({ it.habitsColor }, lock.habitsColor),
+            habitsTint = own({ it.habitsTint }, lock.habitsTint),
         )
         return after.copy(
-            background = background, accent = accent, textColor = textColor, textSize = textSize, font = font, quoteFont = quoteFont,
+            background = background, accent = accent, textColor = textColor, textSize = textSize, font = font, quoteFont = quoteFont, clockFont = clockFont,
             clockSize = clockSize, quoteRefresh = quoteRefresh, noteLines = noteLines, noteTextSize = noteTextSize,
             noteBackground = noteBackground, noteDarkText = noteDarkText, calendarTomorrow = calendarTomorrow, habitsDots = habitsDots,
             noteBesideShare = noteBesideShare, habitsDue = habitsDue, habitsKeepDone = habitsKeepDone, habitsLabel = habitsLabel,
-            habitsPlace = habitsPlace, habitsColor = habitsColor, lock = own,
+            habitsPlace = habitsPlace, habitsColor = habitsColor, habitsTint = habitsTint, lock = own,
         )
     }
 
     /** What a widget's long-press sheet can change, taken from [from]; the rest stays as it is here. */
     fun sheetFields(from: HomeStyle): HomeStyle = copy(
-        weatherStyle = from.weatherStyle, lockWeatherStyle = from.lockWeatherStyle, clockSize = from.clockSize, quoteRefresh = from.quoteRefresh, quoteFont = from.quoteFont,
+        weatherStyle = from.weatherStyle, lockWeatherStyle = from.lockWeatherStyle, clockSize = from.clockSize, clockFont = from.clockFont, quoteRefresh = from.quoteRefresh, quoteFont = from.quoteFont,
         noteWidgetId = from.noteWidgetId, noteLines = from.noteLines, noteTextSize = from.noteTextSize, noteBackground = from.noteBackground,
         noteDarkText = from.noteDarkText, noteBesideClock = from.noteBesideClock, lockNoteBesideClock = from.lockNoteBesideClock,
         calendarIconWhenEmpty = from.calendarIconWhenEmpty, lockCalendarIconWhenEmpty = from.lockCalendarIconWhenEmpty,
         calendarTomorrow = from.calendarTomorrow, calendarOneLine = from.calendarOneLine, habitsDots = from.habitsDots, noteBesideShare = from.noteBesideShare,
-        habitsDue = from.habitsDue, habitsKeepDone = from.habitsKeepDone, habitsLabel = from.habitsLabel, habitsPlace = from.habitsPlace, habitsColor = from.habitsColor, useWidget = from.useWidget, lockUseWidget = from.lockUseWidget,
+        habitsDue = from.habitsDue, habitsKeepDone = from.habitsKeepDone, habitsLabel = from.habitsLabel, habitsPlace = from.habitsPlace, habitsColor = from.habitsColor, habitsTint = from.habitsTint, useWidget = from.useWidget, lockUseWidget = from.lockUseWidget,
         weatherUnit = from.weatherUnit, weatherColor = from.weatherColor, lockWeatherColor = from.lockWeatherColor, calendarNamesOnLock = from.calendarNamesOnLock,
         rainAlert = from.rainAlert, rainAlertMinute = from.rainAlertMinute, rainAlertFrom = from.rainAlertFrom,
         hourCalmColor = from.hourCalmColor, hourDistractedColor = from.hourDistractedColor,
@@ -612,7 +624,7 @@ data class HomeStyle(
      */
     fun withDefaultLook(screen: Screen): HomeStyle {
         val d = HomeStyle()
-        val look = copy(background = d.background, accent = d.accent, textColor = d.textColor, textSize = d.textSize, font = d.font, quoteFont = d.quoteFont)
+        val look = copy(background = d.background, accent = d.accent, textColor = d.textColor, textSize = d.textSize, font = d.font, quoteFont = d.quoteFont, clockFont = d.clockFont)
         return if (screen == Screen.HOME) look.copy(topSpace = d.topSpace) else look.copy(lockTopSpace = d.topSpace)
     }
 }
@@ -721,6 +733,10 @@ object HomeActions {
 /** The fonts the minimal home can use: four that ship with the app, and one you add. */
 @Serializable
 enum class AppFont { INTER, NUNITO, LITERATA, FRAUNCES, SPECTRAL, CUSTOM }
+
+/** The Clock widget's own font choices: Inter plus four bundled clock fonts, and your own font if added. */
+@Serializable
+enum class ClockFont { INTER, INTER_LIGHT, JOSEFIN, BRICOLAGE, PLAYFAIR, CUSTOM }
 
 @Serializable
 data class AppSettings(
@@ -1004,6 +1020,8 @@ data class AppLimit(
     val deleteFromDay: Long? = null,
     /** The day it was made. Until that day ends it can be changed freely: nothing has been given up yet. */
     val createdDay: Long = 0,
+    /** Epoch millis when this limit was created, so Usage Access counts from then on [createdDay] instead of earlier that day. */
+    val createdAt: Long = 0L,
     /** Hours outside which this can't be changed or deleted at all; null means any time. */
     val editWindow: EditWindow? = null,
     /** The words on the pause before opening, and on the cover once the day's minutes are gone. */

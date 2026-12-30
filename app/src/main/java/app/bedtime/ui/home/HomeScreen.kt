@@ -181,6 +181,7 @@ fun HomeScreen(
     val loaded = schedules ?: return
     val style = settings.homeStyle
     val installed = remember { Changelog.installedVersion(context) }
+    val todayEvents = app.bedtime.ui.components.rememberTodayUsageEvents().orEmpty()
     // Before the walk-through there's nothing to compare with; it marks the version as seen itself.
     val whatsNew = if (settings.onboarded) Changelog.unseen(settings.lastSeenVersion, installed) else null
     HomeContent(
@@ -205,6 +206,7 @@ fun HomeScreen(
         onWhy = onWhy,
         limits = settings.limits,
         todayUsage = java.time.LocalDate.now().toEpochDay().let { day -> usage.lastOrNull { it.day == day } ?: app.bedtime.data.UsageDay(day) },
+        todayEvents = todayEvents,
         onEditLimit = onEditLimit,
         onCreateLimit = onCreateLimit,
         isInstalled = { AppCatalog.isLaunchable(context, it) },
@@ -233,6 +235,7 @@ internal fun HomeContent(
     /** Your limits, with what's left of today; a tap changes one. */
     limits: List<app.bedtime.data.AppLimit> = emptyList(),
     todayUsage: app.bedtime.data.UsageDay? = null,
+    todayEvents: List<app.bedtime.data.UseEvent> = emptyList(),
     onEditLimit: (String) -> Unit = {},
     onCreateLimit: () -> Unit = {},
     isInstalled: (String) -> Boolean = { false },
@@ -285,9 +288,12 @@ internal fun HomeContent(
             }
         } else {
             val today = todayUsage ?: app.bedtime.data.UsageDay(java.time.LocalDate.now().toEpochDay())
+            val dayStart = app.bedtime.service.UsageReader.dayStartMillis(today.day)
             items(limits.size, key = { "limit-" + limits[it].id }) { index ->
+                val limit = limits[index]
+                val effective = app.bedtime.engine.Limits.effectiveUsage(limit, today, todayEvents, dayStart, ui.now)
                 Box(Modifier.padding(horizontal = PageGutter).padding(bottom = 8.dp)) {
-                    app.bedtime.ui.limits.LimitCard(limits[index], today, today.day, onClick = { onEditLimit(limits[index].id) })
+                    app.bedtime.ui.limits.LimitCard(limit, effective, today.day, onClick = { onEditLimit(limit.id) })
                 }
             }
         }

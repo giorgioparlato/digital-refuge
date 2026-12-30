@@ -79,9 +79,10 @@ fun HabitsWidget(
     /** A long press on a line: the widget's own sheet; without one, it opens the habit as a tap does. */
     onHold: (() -> Unit)? = null,
     dotColor: app.bedtime.data.HabitsColor = app.bedtime.data.HabitsColor.HABIT,
+    customTint: Color? = null,
 ) {
     Column(modifier.fillMaxWidth()) {
-        habits.forEach { habit -> HabitLine(habit, marks[habit.id].orEmpty(), today, text, faint, habit.widgetTint(accent, text, dotColor), { onTap(habit) }, { onOpen(habit) }, onHold) }
+        habits.forEach { habit -> HabitLine(habit, marks[habit.id].orEmpty(), today, text, faint, habit.widgetTint(accent, text, dotColor, customTint), { onTap(habit) }, { onOpen(habit) }, onHold) }
     }
 }
 
@@ -104,6 +105,7 @@ fun HabitsDots(
     /** "habits · 2 of 5" after the dots; off, the dots alone. */
     label: Boolean = true,
     dotColor: app.bedtime.data.HabitsColor = app.bedtime.data.HabitsColor.HABIT,
+    customTint: Color? = null,
 ) {
     val states = habits.map { Habits.day(it, marks[it.id].orEmpty(), today) }
     val done = states.count { it == HabitDay.DONE || it == HabitDay.MET }
@@ -117,17 +119,20 @@ fun HabitsDots(
     ) {
         // Wrapping onto a second row where there are more than fit, as beside the clock.
         FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            habits.zip(states).forEach { (habit, state) -> HabitDot(state, ringed = false, text = text, accent = habit.widgetTint(accent, text, dotColor), size = 14) }
+            habits.zip(states).forEach { (habit, state) ->
+                HabitDot(state, ringed = false, text = text, accent = habit.widgetTint(accent, text, dotColor, customTint), size = 14, clearEmpty = true)
+            }
         }
         if (label) Text("habits · $done of ${habits.size}", style = MaterialTheme.typography.bodyMedium, color = faint, maxLines = 1, modifier = Modifier.padding(start = 8.dp))
     }
 }
 
-private fun Habit.widgetTint(accent: Color, text: Color, mode: app.bedtime.data.HabitsColor): Color = when (mode) {
-    app.bedtime.data.HabitsColor.HABIT -> tint(accent)
-    app.bedtime.data.HabitsColor.ACCENT -> accent
-    app.bedtime.data.HabitsColor.TEXT -> text
-}
+private fun Habit.widgetTint(accent: Color, text: Color, mode: app.bedtime.data.HabitsColor, customTint: Color? = null): Color =
+    customTint ?: when (mode) {
+        app.bedtime.data.HabitsColor.HABIT -> tint(accent)
+        app.bedtime.data.HabitsColor.ACCENT -> accent
+        app.bedtime.data.HabitsColor.TEXT -> text
+    }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -275,17 +280,39 @@ private fun SheetButton(label: String, colour: Color, modifier: Modifier, onClic
 /** The habit's own colour, or [accent] if it has none. */
 fun Habit.tint(accent: Color): Color = color?.let { Color(it) } ?: accent
 
-/** One day: filled when done, half when part of a count, a ring when already covered, faint when open. */
+/** One day: filled when done, half when part of a count, a ring when already covered, faint (or a clear tinted ring when [clearEmpty]) when open. */
 @Composable
-internal fun HabitDot(state: HabitDay, ringed: Boolean, text: Color, accent: Color, size: Int) {
+internal fun HabitDot(state: HabitDay, ringed: Boolean, text: Color, accent: Color, size: Int, clearEmpty: Boolean = false) {
     Box(Modifier.size(size.dp), contentAlignment = Alignment.Center) {
         if (ringed) Box(Modifier.size(size.dp).border(1.5.dp, text, CircleShape))
         val inner = if (ringed) size - 5 else size - 3
         when (state) {
             HabitDay.DONE -> Box(Modifier.size(inner.dp).clip(CircleShape).background(accent))
-            HabitDay.PARTIAL -> Box(Modifier.size(inner.dp).clip(CircleShape).background(accent.copy(alpha = 0.45f)))
-            HabitDay.MET -> Box(Modifier.size(inner.dp).border(1.5.dp, accent, CircleShape))
-            HabitDay.OPEN -> Box(Modifier.size(inner.dp).clip(CircleShape).background(text.copy(alpha = 0.16f)))
+            HabitDay.PARTIAL -> Box(
+                Modifier
+                    .size(inner.dp)
+                    .clip(CircleShape)
+                    .background(accent.copy(alpha = if (clearEmpty) 0.48f else 0.45f))
+                    .then(if (clearEmpty) Modifier.border(1.2.dp, accent, CircleShape) else Modifier),
+            )
+            HabitDay.MET -> if (clearEmpty) {
+                Box(Modifier.size(inner.dp).border(1.5.dp, accent, CircleShape), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(4.dp).clip(CircleShape).background(accent))
+                }
+            } else {
+                Box(Modifier.size(inner.dp).border(1.5.dp, accent, CircleShape))
+            }
+            HabitDay.OPEN -> if (clearEmpty) {
+                Box(
+                    Modifier
+                        .size(inner.dp)
+                        .clip(CircleShape)
+                        .background(accent.copy(alpha = 0.12f))
+                        .border(1.5.dp, accent.copy(alpha = 0.55f), CircleShape),
+                )
+            } else {
+                Box(Modifier.size(inner.dp).clip(CircleShape).background(text.copy(alpha = 0.16f)))
+            }
         }
     }
 }
